@@ -59,6 +59,11 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
     if(a.op==='spring')v.hp=Math.min(v.maxHp,v.hp+(a.fraction?v.maxHp*a.fraction:a.power))
     if(a.op==='armor'){v.plated=s.time+1.05;v.plate=a.power}
     if(a.op==='drums'){v.inspired=s.time+1.05;v.bonus=a.power}
+    if(a.op==='vampirism'&&!v.mechanical&&!v.structure&&!map.combat?.types?.[v.kind]?.missile){
+     // Identical auras refresh each other. Do not stack one per carrier.
+     v.leechRate=Math.max(v.leechUntil>s.time?v.leechRate:0,a.power)
+     v.leechUntil=s.time+1.05
+    }
     if(a.op==='reflect'){v.spikes=s.time+1.05;v.returnRate=a.power}
    }
   }
@@ -199,7 +204,7 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
   return damage*(e.rage>s.time?1+e.fury:1)*(e.inspired>s.time?1+e.bonus:1)
  }
  function strike(e,h,damage){
-  let n=attackPower(e,damage),leech=0
+  let n=attackPower(e,damage),leech=e.leechUntil>s.time?e.leechRate:0
   for(const a of e.onHit){
    if(a.op==='critical'&&random()<a.chance)n*=a.power
    if(a.op==='bash'&&random()<a.chance)n+=a.power

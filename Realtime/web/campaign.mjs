@@ -13,6 +13,8 @@ import {createTactics} from './tactics.mjs'
 import {createCombat} from './combat.mjs'
 import {createRewards} from './rewards.mjs'
 import {createFortifications} from './fortifications.mjs'
+import {canAttack,chooseTarget,preferTarget} from './targeting.mjs'
+import {createProjectiles} from './projectiles.mjs'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -97,7 +99,22 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  ctx.combat=combat
  ctx.random=options.random
  const rewards=createRewards(map,s,{items,ctx,combat,level,random:options.random})
- const forts=createFortifications(map,s,{combat,fx,random:options.random,hit:(tower,e,amount)=>{
+ const projectiles=combat?.projectiles?createProjectiles(s):null
+ const locks=new WeakMap()
+ // Keep the hit callback on the host. A dead attacker does not recall a
+ // projectile, but an arena transition must never carry it to another room.
+ function fire(from,to,key,impact){
+  const missile=projectiles&&combat.profile(from).missile
+  if(!missile){impact();return}
+  const room=from.room||0
+  fx(key,from.x,from.y)
+  projectiles.launch({from,to,key,...missile,homing:true,
+   valid:u=>s.phase==='fight'&&alive(u)&&!u.dead&&!u.benched&&!u.departed&&!(u.wait>s.time)&&
+    (u.room||0)===room&&(u===base||u.defender||s.heroes.includes(u)||s.enemies.includes(u)),
+   impact(x,y){fx('hit',x,y);impact()}})
+ }
+ if(projectiles)ctx.fire=fire
+ const forts=createFortifications(map,s,{combat,fx,projectiles,random:options.random,hit:(tower,e,amount)=>{
   const mods=champ.debuffs(e,ctx)
   hit(tower,e,amount*(1+(mods.expose??0)),true,'attack',mods.shred??0,tower)
  }})
@@ -159,6 +176,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    e.mechanical=type.mechanical;e.hero=type.hero
    if(combat.guard&&!e.structure&&(e.regional||e.owner===map.dropsFromNeutral))e.postOrigin={x:e.x,y:e.y}
    e.move=clamp(attrs.move??t.move,combat.minMove,combat.maxMove)
+   if(combat.nativeStats){
+    e.armor=attrs.armor??(t.armor+(orders?.armorBonus?.(kind,e.owner)??0))
+    e.range=attrs.range??t.range
+    e.interval=attrs.interval??t.interval
+    e.regen=attrs.regen??t.regen??0
+   }
    if(combat.nativeWeapons){
     combat.arm(e,t,attrs,roster.rules.attackPerPoint)
     if(attrs.pulse==null)e.pulse=null
@@ -317,7 +340,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   switch(v.type){
    case 'wave':
     if(s.lastWave!==v.at){s.wave++;s.lastWave=v.at;fx('wave',at.x,at.y)}
-    v.kinds.forEach((k,i)=>count(k,v.countEach,at,{...props,mult:1+(v.tier-1)*.15},110+90*i))
+    v.kinds.forEach((k,i)=>count(k,v.countEach,at,{...props,mult:combat?.nativeStats?1:1+(v.tier-1)*.15},110+90*i))
     orders?.event(v)
     break
    case 'rally':orders?.event(v);break
@@ -329,7 +352,13 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
      if(alive(h)&&!h.benched&&!h.room)items.pickup(h,ctx,map.regional.warningItem)
     note('Через 5 секунд вторжение','danger');break
    case 'raid':note('Вторжение '+v.number,'boss');count(v.kind,v.count,at,props);break
-   case 'north':case 'reinforcement':count(v.kind,v.count,at,props);break
+   case 'north':
+    count(v.kind,v.count,at,{...props,...orders?.north?.(v)})
+    break
+   case 'reinforcement':
+    count(v.kind,v.count,at,props)
+    if(combat?.nativeStats)orders?.event(v)
+    break
    case 'retaliation':{
     const p=fixed(Number(v.from.slice(1)))
     count(v.kind,v.count,p,props);if(v.drop)drop(v.drop,p)
@@ -342,12 +371,18 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    case 'air':case 'corridor':
     if(v.type==='corridor'&&encounters)Object.assign(props,encounters.corridor(v.kind))
     for(const n of v.regions)count(v.kind,v.countEach,reg(n),props)
+    if(combat?.nativeStats&&v.type==='air'){
+     if(map.regional?.warningItem)for(const h of ctx.heroes)
+      if(alive(h)&&!h.benched&&(!orders||orders.eligible(h)))items.pickup(h,ctx,map.regional.warningItem)
+     orders?.event(v)
+    }
     break
    case 'cast':case 'ambush':{
     if(v.type==='cast'&&commander){commander.cast(v);break}
-    const list=s.heroes.filter(alive)
+    const ambush=combat?.nativeStats&&v.type==='ambush'
+    const list=s.heroes.filter(h=>alive(h)&&(!ambush||!h.benched&&!h.departed&&(!orders||orders.eligible(h))))
     if(!list.length)break
-    const h=list[order++%list.length]
+    const h=list[ambush?Math.floor((options.random??Math.random)()*list.length):order++%list.length]
     if(v.type==='cast'){fx('bolt',h.x,h.y-520,h.x,h.y);hurt(h,{x:h.x,y:h.y-500,hp:1},h.maxHp*.12)}
     else count(v.kind,v.count,h,{...props,target:h.id},350)
     break
@@ -361,7 +396,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     break
    case 'vulnerable':
     stage('towers')
-    for(const n of map.north)landmark(n,{north:true,range:845})
+    for(const n of map.north)landmark(n,combat?.nativeStats?{north:true}:{north:true,range:845})
     break
    case 'finalWarning':
     if(roster.spellRules?.friendly.siegeDelay!=null)s.lockAt=s.time+roster.spellRules.friendly.siegeDelay
@@ -593,9 +628,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   }
   if(e.patrol&&patrol(e,dt*pace.move))return
   const can=h=>alive(h)&&!h.benched&&!h.invisible&&!h.concealed&&(h.room||0)===e.room
-  let h=e.taunt>0?s.heroes.find(h=>h.id===e.tauntBy&&can(h)):null
+  const forced=e.taunt>0?s.heroes.find(h=>h.id===e.tauntBy&&can(h)):null
+  let h=forced
   const reach=combat?.profile(e).acquire
-  h??=nearest(s.heroes,e,reach!=null?Math.max(reach,e.range):e.boss||e.room?1900:Math.max(630,e.range),can)
+  const radius=reach!=null?Math.max(reach,e.range):e.boss||e.room?1900:Math.max(630,e.range)
+  const lock=locks.get(e)
+  h??=combat?.targeting&&e.damage?chooseTarget(map,e,s.heroes,{lock,time:s.time,valid:a=>beside(a,e,radius)}):nearest(s.heroes,e,radius,can)
   h=rescue?.target(e,h)??h
   if((h||e.supportCast)&&!h?.spellImmune&&!(e.silencedUntil>s.time)&&tactics.cast(e,h))return
   if(e.jump!=null&&(e.jump-=dt)<=0&&h){
@@ -610,7 +648,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     for(const a of s.heroes)if(can(a)&&beside(e,a,535))hurt(a,e,e.damage*1.35*(e.power||1))
    }
   }
-  const tower=!h&&forts?.target(e)
+  let tower=null
+  if(!forced&&forts&&(!h||combat?.targeting)){
+   const candidate=forts.target(e,lock)
+   if(candidate&&(!h||preferTarget(map,e,candidate,h,s.time,lock))){tower=candidate;h=null}
+  }
+  if(combat?.targeting)locks.set(e,h||tower)
   const p=h||tower||(!e.room&&!e.anchored?(typeof e.target==='string'?s.heroes.find(a=>a.id===e.target&&can(a)):null)??(e.target===38?reg(38):base):null)
   if(!p)return
   e.attack=Math.max(0,e.attack-dt*pace.attack)
@@ -619,9 +662,14 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    return
   }
   if(e.disarmedUntil>s.time||e.attack>0||!e.damage||(!h&&!tower&&p!==base))return
+  if(combat?.targeting&&!canAttack(map,e,p))return
   e.attack=e.interval
-  fx(e.boss?'heavy':'enemy',e.x,e.y,p.x,p.y)
+  const cue=e.boss?'heavy':'enemy'
+  if(!projectiles||!combat.profile(e).missile)fx(cue,e.x,e.y,p.x,p.y)
   const raw=combat?.strike(e,options.random)??e.damage
+  fire(e,p,cue,()=>resolveEnemyHit(e,h,tower,raw))
+ }
+ function resolveEnemyHit(e,h,tower,raw){
   if(h){tactics.strike(e,h,raw*(e.power||1));return}
   const amount=combat?.nativeWeapons?tactics.attackPower(e,raw*(e.power||1))*Math.max(0,1-(champ.debuffs(e,ctx).weak??0)):raw
   if(tower)forts.hurt(tower,amount,e)
@@ -656,7 +704,10 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(sight&&!focus)h.focus=0
   if(focus&&beside(h,focus,h.range+95))h.path=[]
   if(h.attack>0)return
-  const e=focus&&beside(h,focus,h.range+95)?focus:nearest(s.enemies,h,h.range+95,valid)
+  const e=focus&&beside(h,focus,h.range+95)?focus:combat?.targeting?
+   chooseTarget(map,h,s.enemies,{lock:locks.get(h),time:s.time,valid:a=>beside(h,a,h.range+95)&&seen(a)}):
+   nearest(s.enemies,h,h.range+95,valid)
+  if(combat?.targeting)locks.set(h,e)
   if(!e)return
   h.attack=Math.max(.08,h.interval)*(h.chilled>s.time?(combat?1/(1-combat.frostAttack):1.25):1);h.facing=Math.sign(e.x-h.x)||1
   if(h.auto)for(const [i,a] of h.skills.entries())if(a.rank&&!a.passive&&!a.cd&&!a.active&&champ.cast(h,ctx,i))break
@@ -967,6 +1018,8 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   s.shops=items.summoned
   rescue?.tick(dt)
   if(s.stage==='scene'||s.frozen>s.time){sight?.refresh();return}
+  projectiles?.step(dt)
+  if(s.phase!=='fight'||s.frozen>s.time)return
   base.shield=Math.max(0,base.shield-dt)
   tactics.tick()
   for(const h of ctx.heroes)if(!s.event||h.saved)hero(h,dt)

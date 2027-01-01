@@ -9,6 +9,14 @@ export function createOrders(map,s,{schedule,reg,spawn,command,stats}){
  const rules=map.orders
  if(!rules)return null
  const destinations=new WeakMap()
+ const eligible=h=>h.hp>0&&!h.departed&&!h.benched&&inside(h,rules.playable)
+ const armorBonus=(kind,owner)=>rules.armorBonuses?.[owner]?.[kind]??0
+ function north(v){
+  if(!rules.northSkills)return {}
+  const skills=new Set(map.types[v.kind].skills)
+  for(const {minimum,skill} of rules.northSkills)if(v.level>=minimum)skills.add(skill)
+  return {skills:[...skills]}
+ }
  function elite(v){
   const n=v.attributes,level=v.level??1,t=map.types[v.kind],unit=rules.recruits?.[v.kind]
   const attempts=v.skills.map((skill,i)=>[skill,i<2?v.tier:1])
@@ -31,12 +39,14 @@ export function createOrders(map,s,{schedule,reg,spawn,command,stats}){
    mana,skillAttempts:attempts,ranks,skills,...profile})
  }
  function event(v){
-  if(v.type==='rally'){
+  if(v.type==='rally'||v.type==='air'){
+   // Dragon orders affect only their owner's units in the two landing zones.
+   const boxes=v.type==='air'?v.regions.map(id=>rules.bounds[id]).filter(Boolean):[rules.playable]
    for(const e of s.enemies)
-    if(e.owner===v.owner&&mobile(e)&&inside(e,rules.playable))e.target=v.target
+    if(e.owner===v.owner&&mobile(e)&&boxes.some(box=>inside(e,box)))e.target=v.target
    return
   }
-  if(v.type!=='wave'&&v.type!=='elite')return
+  if(v.type!=='wave'&&v.type!=='elite'&&v.type!=='reinforcement')return
   if(v.type==='elite'){
    // The lane may have closed during the staggered delivery of this event.
    if(!schedule.lanes.some(l=>l.id===v.lane&&l.open)||schedule.flags.hold)return
@@ -59,5 +69,5 @@ export function createOrders(map,s,{schedule,reg,spawn,command,stats}){
   if(move(a,goal,distance))destinations.delete(a)
   return true
  }
- return {event,march}
+ return {event,march,eligible,north,armorBonus}
 }

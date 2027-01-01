@@ -133,5 +133,7 @@ export const cues = {
 Object.defineProperties(cues,{
   guardShot:{value:cues.bow},
   cannonShot:{value:cues.heavy},
+  guardImpact:{value:cues.hit},
+  cannonImpact:{value:cues.blast},
   towerDown:{value:cues.shatter}
 })

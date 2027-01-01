@@ -82,11 +82,24 @@ internal static class MapLibraryTests
             .Concat([main[1].GetString(), main[2].GetString()]);
         Check(campaign.GetProperty("director").GetProperty("lanes").GetArrayLength() == 8 &&
             release.Brief!.Rules == string.Join(". ", rules) + ".", "siege brief matches campaign stages");
-        if (release.Version == "0.5.1")
+        if (release.Version is "0.5.1" or "0.5.2")
             Check(campaign.GetProperty("combat").GetProperty("nativeWeapons").GetBoolean() &&
                 campaign.GetProperty("fortifications").GetProperty("types").EnumerateObject()
                     .All(tower => tower.Value.GetProperty("weapons").GetArrayLength() > 0),
-                "Bastion 0.5.1 enemy and tower attacks");
+                $"Bastion {release.Version} enemy and tower attacks");
+        if (release.Version == "0.5.2")
+        {
+            var combat = campaign.GetProperty("combat");
+            Check(combat.GetProperty("projectiles").GetBoolean() &&
+                combat.GetProperty("targeting").GetBoolean() && combat.GetProperty("nativeStats").GetBoolean() &&
+                combat.GetProperty("experience").GetProperty("award").GetString() == "floor" &&
+                campaign.GetProperty("orders").GetProperty("northSkills").GetArrayLength() > 0,
+                "Bastion 0.5.2 flight, targeting, XP and northern waves");
+            Check(archive.GetEntry("music.mp3")?.Length > 0 && archive.GetEntry("heroes.png")?.Length > 0 &&
+                campaign.GetProperty("fortifications").GetProperty("types").EnumerateObject()
+                    .SelectMany(t => t.Value.GetProperty("weapons").EnumerateArray())
+                    .All(w => w.GetProperty("speed").GetInt32() > 0), "Bastion soundtrack, portraits and projectile speeds");
+        }
     }
 
     public static void Run()
@@ -111,7 +124,7 @@ internal static class MapLibraryTests
             if (project == bastion)
             {
                 CheckBattleLibrary(catalog,project,history);
-                Check(history.Select(r => r.Version).SequenceEqual(["0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"]),
+                Check(history.Select(r => r.Version).SequenceEqual(["0.5.2", "0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"]),
                     "complete Bastion release history, newest first");
             }
             foreach (var revision in history)

@@ -28,7 +28,8 @@ internal static class BattleRoomTests
         Reject<RuleError>(() => direct.Execute(local.Token, new("hero", local.Board.Revision)), "no heroes in adventure");
 
         var rooms = new Rooms(TimeProvider.System, allowBastion: true);
-        Check(Catalog.Protocol == 7, "Bastion protocol 7");
+        Check(Catalog.Protocol == 8, "Bastion protocol 8");
+        Reject<RuleError>(() => rooms.Enter(entry with { Protocol = 7 }), "0.9.0 cannot join a 0.9.1 battle");
         Reject<RuleError>(() => rooms.Enter(entry with { Protocol = 2 }), "previous map protocol requires update");
         Reject<RuleError>(() => rooms.Enter(entry with { Map = level }), "no adventure map in Bastion");
         var host = rooms.Enter(entry);
@@ -113,7 +114,7 @@ internal static class BattleRoomTests
     private static void PersistentBattle()
     {
         var clock = new TestClock();
-        var rooms = new Rooms(clock, allowBastion: true, bastionVersion: "0.5.1");
+        var rooms = new Rooms(clock, allowBastion: true, bastionVersion: "0.5.2");
         var owner = rooms.Enter(new("Ведущий", null, "bastion", Catalog.Protocol));
         Welcome Join(string name) => rooms.Enter(new(name, owner.Board.Code, "", Catalog.Protocol));
         Board Poll(Welcome who) => rooms.Execute(who.Token, new("poll", 0))!;

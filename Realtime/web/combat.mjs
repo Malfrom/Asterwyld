@@ -46,18 +46,19 @@ export function createCombat(config,cap){
  const thresholds=extend(xp.need,cap)
  const costs=thresholds.map((v,i)=>v-(thresholds[i-1]??0))
  const table={hero:extend(xp.hero,100),normal:extend(xp.normal,100)}
- function grant(victim,team){
-  if(victim.structure&&!xp.buildings)return []
+ function grant(victim,team,killer){
+  if(xp.buildingKills===false&&killer?.structure)return []
+  if(victim.structure&&(!xp.buildings||xp.buildings==='armed'&&profile(victim).unarmed))return []
   const pool=team.filter(h=>h.hp>0&&!h.departed&&!h.benched&&(xp.drain||h.level<cap))
   const local=pool.filter(h=>(h.room||0)===(victim.room||0)&&Math.hypot(victim.x-h.x,victim.y-h.y)<=xp.range)
   const sharing=!local.length&&xp.global?pool:local
   if(!sharing.length)return []
   const track=table[profile(victim).hero?'hero':'normal']
   const raw=track[Math.min(track.length,Math.max(1,Math.trunc(victim.level||1)))-1]
-  // Keep the fractional remainder. A large party can earn less than one
-  // point per hero from a low-level kill.
+  // Round the final per-hero grant once. Archived scenarios carry fractions.
   const share=raw*xp.factor*(victim.master?xp.summoned:1)/sharing.length
-  return sharing.filter(h=>h.level<cap).map(h=>[h,share])
+  const credit=xp.award==='floor'?Math.floor(share+1e-9):share
+  return sharing.filter(h=>h.level<cap).map(h=>[h,credit])
  }
  function returnToPost(e,now){
   if(!e.postOrigin)return false

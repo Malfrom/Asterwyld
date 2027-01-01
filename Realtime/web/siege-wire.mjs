@@ -11,6 +11,8 @@ const point=p=>({x:Math.round(p.x),y:Math.round(p.y)})
 const str=(x,n)=>typeof x==='string'&&x.length<=n
 const list=(x,n,fn)=>Array.isArray(x)&&x.length<=n&&x.every(fn)
 const enc=new TextEncoder()
+const shotKeys=['guardShot','cannonShot','enemy','heavy','bolt','bow','sword']
+const maxShots=128
 export function pack(s){
  const vision=visionPacket(s)
  s=visibleState(s)
@@ -29,6 +31,9 @@ export function pack(s){
     (e.echo?64:0)+((e.tint||0)<<7),e.room,e.slot||0])}
  const size=()=>enc.encode(JSON.stringify({type:'state',state})).length
  if(s.towers)state.towers=s.towers.map(t=>[t.id,t.hp,t.flash])
+ if(s.projectiles?.length)state.projectiles=s.projectiles.slice(-maxShots).map(p=>[
+  p.id,shotKeys.indexOf(p.key),Math.round(p.x),Math.round(p.y),Math.round(p.tx),Math.round(p.ty),
+  p.arc,Math.round(p.distance),Math.round(p.progress*1000)])
  if(s.draft)state.draft=structuredClone(s.draft)
  if(s.challenge)state.challenge=s.challenge
  if(s.musicCue&&s.time-s.musicCue.at<2)state.musicCue={...s.musicCue}
@@ -83,6 +88,19 @@ export function unpack(s,players,map,roster,goods){
   if(!towers)return null
   s={...s,towers}
  }else if(s.towers!==undefined)return null
+ if(s.projectiles!==undefined){
+  const seen=new Set()
+  if(!map.combat?.projectiles||!list(s.projectiles,maxShots,row=>{
+   if(!Array.isArray(row)||row.length!==9||!row.every(Number.isFinite))return false
+   const [id,k,x,y,tx,ty,arc,distance,progress]=row
+   if(!Number.isSafeInteger(id)||id<1||seen.has(id)||!Number.isInteger(k)||!shotKeys[k])return false
+   seen.add(id)
+   return xy({x,y})&&xy({x:tx,y:ty})&&arc>=0&&arc<=2&&distance>=0&&distance<=65000&&
+    Number.isInteger(progress)&&progress>=0&&progress<=1000
+  }))return null
+  s={...s,projectiles:s.projectiles.map(([id,k,x,y,tx,ty,arc,distance,q])=>
+   ({id,key:shotKeys[k],x,y,tx,ty,arc,distance,progress:q/1000}))}
+ }
  for(const a of s.fx)if(a.key==='towerDown'||a.key==='guardShot'||a.key==='cannonShot'){
   const t=s.towers?.find(p=>Math.round(p.x)===a.x&&Math.round(p.y)===a.y)
   if(!t||a.at>s.time||!finite(a.tx,22000)||!finite(a.ty,22000))return null

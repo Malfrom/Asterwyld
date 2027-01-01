@@ -27,7 +27,7 @@ public sealed class Rooms(TimeProvider clock, bool allowBastion = false, string?
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, game, map, allowBastion, allowBastion && bastionVersion == "0.5.1");
+                rooms[code] = room = new Room(code, game, map, allowBastion, allowBastion && bastionVersion == "0.5.2");
             }
             else
             {
