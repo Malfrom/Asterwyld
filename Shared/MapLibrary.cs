@@ -16,6 +16,7 @@ public sealed class MapLibrary(string root)
     private readonly string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    internal static string ContentId(AdventureMap map) => Digest(MapTransfer.Encode(map));
     private static byte[] Metadata(string id) => JsonSerializer.SerializeToUtf8Bytes(
         new { library = "Asterwyld", version = 1, file = Level, sha256 = id });
 
@@ -80,7 +81,7 @@ public sealed class MapLibrary(string root)
     public byte[]? LoadTrack(AdventureMap map)
     {
         if (map.Track == null) return null;
-        var id = Digest(MapTransfer.Encode(map));
+        var id = ContentId(map);
         if (!Directory.Exists(Path.Combine(folder,id))) return null;
         return ReadTrack(ReadEntry(id).DirectoryPath,map.Track);
     }

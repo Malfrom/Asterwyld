@@ -27,6 +27,7 @@ Check(Versions.Stable("v0.10.0") > Versions.Stable("v0.9.9") &&
 
 AdventureTests.Run();
 MapLibraryTests.Run();
+await MapUpdateTests.Run();
 var data = Directory.CreateTempSubdirectory("AsterwyldAudio-");
 try
 {

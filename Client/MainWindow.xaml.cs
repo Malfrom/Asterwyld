@@ -87,6 +87,7 @@ public partial class MainWindow : Window
 
     private void Begin(string? title = null)
     {
+        updateRows.Clear();
         Body.Children.Clear();
         Notice.Text = "";
         Brand.Visibility = title == null ? Visibility.Visible : Visibility.Collapsed;

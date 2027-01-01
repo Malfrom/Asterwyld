@@ -147,7 +147,8 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         { Notice.Text = "Не удалось открыть библиотеку. Проверьте права на папку карт."; }
 
-        MapEntry Current(MapGroup group) => group.Select(chosenRevisions.GetValueOrDefault(group.Title));
+        MapEntry Current(MapGroup group) => inLobby && group.Revisions.Any(e => e.Id == selectedMapId)
+            ? group.Select(selectedMapId) : group.Select(chosenRevisions.GetValueOrDefault(group.Title));
         if (!inLobby)
         {
             var title = installed?.Map.Title ?? customMap?.Title;
@@ -247,7 +248,10 @@ public partial class MainWindow
         AutomationProperties.SetName(play, "Выбрать карту " + play.ToolTip);
         var card = new Grid();
         card.Children.Add(play);
-        card.Children.Add(RevisionPicker(group, entry, inLobby));
+        var versions = new DockPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(79,0,10,6) };
+        if (!inLobby) versions.Children.Add(UpdateButton(group));
+        versions.Children.Add(RevisionPicker(group,entry,inLobby));
+        card.Children.Add(versions);
         row.Children.Add(card);
         return row;
     }
@@ -260,7 +264,7 @@ public partial class MainWindow
             Style = (Style)FindResource("MapRevision"),
             ItemsSource = group.Revisions.Select(Label).ToArray(),
             VerticalAlignment = VerticalAlignment.Bottom,
-            Height = 28, Margin = new Thickness(79,0,32,6),
+            Height = 28,
             ToolTip = "Версия карты  ·  " + Label(entry)
         };
         picker.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
@@ -304,6 +308,8 @@ public partial class MainWindow
         try
         {
             library.Delete(entry, RecycleMap);
+            if (mapUpdates.TryGetValue(entry.Map.Title,out var update) && update.InstalledId == entry.Id &&
+                downloads.TryGetValue(entry.Map.Title,out var download)) download.Cancel();
             if (chosenRevisions.GetValueOrDefault(entry.Map.Title) == entry.Id)
                 chosenRevisions.Remove(entry.Map.Title);
             Home();

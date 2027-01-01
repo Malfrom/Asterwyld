@@ -102,11 +102,23 @@ public static class MapReleases
         return History(project, await Get(commit, $"{project.Id}/versions.json", token));
     }
 
-    public static async Task<AdventureMap> Download(string commit, MapProject project, MapRelease release, CancellationToken token)
+    private static async Task<AdventureMap> ReadLevel(string commit, MapProject project, MapRelease release, CancellationToken token)
     {
         if (!ValidId(project.Id) || !AdventureMap.ValidVersion(release.Version) || project.Kind != "adventure")
             throw new InvalidDataException();
-        var map = release.Read(project, await Get(commit, release.File(project), token));
+        return release.Read(project, await Get(commit, release.File(project), token));
+    }
+
+    public static async Task<MapUpdate?> CheckUpdate(string commit, MapProject project, MapGroup installed, CancellationToken token)
+    {
+        var history = await Find(commit,project,token);
+        return await MapUpdate.Match(commit,project,installed,history,
+            baseline => ReadLevel(commit,project,baseline,token));
+    }
+
+    public static async Task<AdventureMap> Download(string commit, MapProject project, MapRelease release, CancellationToken token)
+    {
+        var map = await ReadLevel(commit,project,release,token);
         if (map.Track == null) return map;
         var url = $"https://raw.githubusercontent.com/Malfrom/Asterwyld/{commit}/Maps/{project.Id}/{release.Version}/{MapTrack.FileName}";
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);

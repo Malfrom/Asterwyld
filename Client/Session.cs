@@ -264,6 +264,8 @@ public partial class MainWindow
     private void OnLaunch(object sender, RoutedEventArgs args)
     {
         StartAudio();
+        Closed += (_,_) => mapLifetime.Cancel();
+        _ = CheckInstalledMaps();
         if (Environment.GetCommandLineArgs().Skip(1).Contains("--maps")) GitMaps();
 #if WITH_EOS
         pulse.Tick += (_, _) =>

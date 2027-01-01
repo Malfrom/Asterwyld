@@ -1,6 +1,3 @@
-using System.IO;
-using System.Net.Http;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -10,6 +7,9 @@ namespace Asterwyld;
 
 public partial class MainWindow
 {
+    private static string PackageSize(MapRelease release) => release.Track == null ? $"{release.Bytes} байт" :
+        $"с музыкой · {(release.Bytes + release.Track.Bytes) / 1048576.0:F2} МиБ";
+
     private void GitMaps()
     {
         Begin("Карты на GitHub");
@@ -66,8 +66,7 @@ public partial class MainWindow
                 await job(timeout.Token);
                 if (Body.Children.Contains(pane)) Notice.Text = "";
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or
-                UnauthorizedAccessException or JsonException or OperationCanceledException or RuleError)
+            catch (Exception ex) when (MapError(ex))
             {
                 if (!Body.Children.Contains(pane)) return;
                 Notice.Text = ex is RuleError ? ex.Message :
@@ -80,9 +79,6 @@ public partial class MainWindow
             }
             finally { active = null; list.IsEnabled = filters.IsEnabled = true; }
         }
-
-        static string PackageSize(MapRelease release) => release.Track == null ? $"{release.Bytes} байт" :
-            $"с музыкой · {(release.Bytes + release.Track.Bytes) / 1048576.0:F2} МиБ";
 
         void Download(string commit, MapProject map, MapRelease release)
         {
