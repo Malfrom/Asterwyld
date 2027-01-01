@@ -1,0 +1,109 @@
+*{box-sizing:border-box}
+:root{--ink:#071420;--metal:#a38854;--gold:#ffdf9a;--frost:#91e7df;--ivory:#fff5da;--soft:#bececf;--display:Georgia,"Times New Roman",serif}
+[hidden]{display:none!important}
+body{margin:0;color:var(--ivory);background:#030912;font:17px/1.35 "Segoe UI",sans-serif;overflow:hidden;user-select:none}
+#stage,#home,#match,.veil,#field,#home:before,#home:after{position:absolute;inset:0}
+#stage{width:1280px;height:720px;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--scale,1));overflow:hidden;isolation:isolate}
+#home{background:var(--ink);isolation:isolate;text-align:center}
+#home:before{content:"";z-index:-2;background:center / cover url("arena.png");filter:blur(4px) saturate(.8);transform:scale(1.04)}
+#home:after{content:"";z-index:-1;background:radial-gradient(ellipse at 50% 45%,#10293988,#02101cdb 84%),linear-gradient(180deg,#06132191,transparent 30%,#061421 99%)}
+.brand,.menuFoot,nav,.buttons,#cards,#members,#offers,#joinForm,.storeTitle,button,[data-icon],#heroBar,#heart>div:first-child{display:flex;align-items:center}
+.brand,.menuFoot,nav{position:absolute}
+.brand{font:23px var(--display);gap:10px;left:33px;top:24px;color:var(--gold);letter-spacing:1px}
+.brand img{width:36px}
+.menuFoot{justify-content:space-between;color:#afbfcb;bottom:22px;left:36px;right:36px;font-size:15px}
+nav{top:22px;right:30px;gap:9px}
+button,input{font:inherit;color:inherit}
+button{border:1px solid #aa9564;background:linear-gradient(180deg,#203b46,#0c212d);padding:0 24px;height:54px;gap:10px;justify-content:center;cursor:pointer;font-weight:600;box-shadow:inset 0 0 0 3px #08152089,0 5px 15px #0003;transition:filter .15s,background-color .15s,transform .15s}
+button:hover:enabled{filter:brightness(1.22);border-color:#ffe8b1}
+button:active:enabled{transform:translateY(2px)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--frost);outline-offset:3px}
+button:disabled{opacity:.55;cursor:default}
+.gold{background:linear-gradient(#ffedb9,#ebc57c 50%,#d1a153);color:#32220d;border-color:#ffe4a0;box-shadow:inset 0 0 0 2px #936328,0 5px 26px #ca88322c}
+[data-icon]{gap:9px}
+svg{width:23px;height:23px;flex-shrink:0;vertical-align:middle}
+nav button,#close{height:40px;width:40px;padding:0;border-color:#9bb2b358;background:#05121dda;box-shadow:none;border-radius:4px;color:#cbd6d8}
+h1,h2,p{margin:0}
+h1{font:normal 64px/1.1 var(--display);letter-spacing:1px;background:linear-gradient(#fff9e6 25%,#ebbf71);color:transparent;background-clip:text;filter:drop-shadow(0 3px 4px #010811)}
+#heroMenu{padding-top:48px}
+.subtitle{font-size:19px;color:#d0dfdf;margin:12px 0 29px;text-shadow:0 1px 5px #000}
+#cards,.buttons,#members,#offers{justify-content:center;gap:22px}
+.card{--trim:#c5b584;position:relative;display:block;width:262px;height:346px;border:none;padding:0;background:#796c54;clip-path:polygon(0 15px,15px 0,calc(100% - 15px) 0,100% 15px,100% calc(100% - 15px),calc(100% - 15px) 100%,15px 100%,0 calc(100% - 15px));transition:transform .23s}
+.card[aria-pressed=true]{background:var(--gold);transform:translateY(-5px)}
+.card:hover:enabled{filter:none;transform:translateY(-7px)}
+.portrait,.face{background-image:url("heroes.png");background-size:300% auto;background-position:var(--x) 5%}
+.knight{--x:0%;--trim:#ffd384}.ranger{--x:50%;--trim:#8fe8d2}.mage{--x:100%;--trim:#e1baff}
+.portrait{position:absolute;inset:2px;clip-path:inherit;filter:saturate(.74);transition:filter .25s}
+.portrait:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 37%,#06111a21 47%,#06111ac7 73%,#040c15 99%)}
+.card[aria-pressed=true] .portrait,.card:hover .portrait{filter:none}
+.card[aria-pressed=true] .portrait{inset:3px}
+.card[aria-pressed=true]:after{content:"";border:1px solid #ffe7aa80;position:absolute;inset:8px;clip-path:inherit}
+.selected{display:none;position:absolute;top:19px;right:17px;width:29px;height:29px;background:#ffe2a1;color:#32230f;transform:rotate(45deg);border:2px solid #745329;box-shadow:0 0 0 1px #ffe4ab}
+.selected svg{transform:rotate(-45deg)}
+.card[aria-pressed=true] .selected{display:grid;place-items:center}
+.heroText{position:absolute;left:0;bottom:24px;width:100%;font:32px/1.2 var(--display);text-shadow:0 2px 6px black}
+.heroText small{margin-top:5px;display:block;font:600 16px "Segoe UI",sans-serif;color:var(--trim)}
+.emblem{margin:0 auto 9px;width:40px;height:40px;color:var(--trim);background:#091820db;transform:rotate(45deg);border:1px solid var(--trim);display:grid;place-items:center}
+.emblem svg{transform:rotate(-45deg);width:27px;height:27px}
+#skillInfo{height:79px;display:flex;align-items:center;justify-content:center;color:#e5e9e9}
+.buttons{gap:16px}
+.buttons button{min-width:214px;font-size:18px}
+#heroMenu .buttons button{width:260px;height:57px;font-size:19px}
+#lobby{padding-top:88px}#members{height:266px;margin-bottom:12px}
+#code{display:inline-flex;font-size:22px;letter-spacing:4px;color:var(--gold);height:44px;vertical-align:middle}
+.member{width:222px;overflow:hidden;color:var(--ivory);font:22px var(--display)}
+.member .face{margin:0 auto 13px;width:146px;height:146px;box-shadow:0 0 0 4px #071625,0 0 0 5px var(--trim)}
+.member strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member small{color:var(--trim);font:16px "Segoe UI",sans-serif}
+#pick{margin-bottom:28px}#pick button{height:40px;min-width:158px;font-size:16px}
+#pick button[aria-pressed=true]{color:var(--gold);outline:1px solid var(--gold)}
+.veil{background:#010a15c9;backdrop-filter:blur(6px);display:grid;place-items:center;z-index:5}
+.sheet{position:relative;width:565px;background:linear-gradient(145deg,#193441,#071725 74%);border:1px solid #ceb276;outline:1px solid #b09a6955;outline-offset:-7px;box-shadow:0 15px 60px #01070ab0;text-align:center;padding:40px 42px}
+h2{font:38px var(--display);color:var(--gold);margin-bottom:22px}
+.sheet p{color:#d1dfdf;margin:0 auto 25px;line-height:1.55}
+#close{position:absolute;right:17px;top:17px;border:none;background:none}
+dl{display:grid;grid-template-columns:154px auto;text-align:left;gap:14px 10px;padding:19px 0;border-block:1px solid #ffffff20;margin-bottom:25px}
+dt{color:var(--gold);font-weight:600}dd{margin:0}
+#understood{margin:auto;min-width:165px}
+label{text-align:left;display:block;color:var(--gold);font-size:16px}
+input{display:block;padding:12px 16px;background:#06121b;border:1px solid #5b7782;width:100%;color:white;font-size:18px}
+#name{margin:7px 0 16px}#create{width:100%}#joinForm{margin-top:20px;gap:16px;padding-top:20px;border-top:1px solid #667c84}
+#ticket{text-transform:uppercase;letter-spacing:3px}#ticket::placeholder{text-transform:none;letter-spacing:0}
+#netError{color:#ffb6a1;margin-top:12px;font-size:15px}
+#toast,#buff,#hint,#boss{position:absolute;left:50%;transform:translateX(-50%);background:#041523e6;color:#ffefc0;border:1px solid #b59c64a6;text-align:center;pointer-events:none}
+#toast{bottom:19px;padding:12px 23px;z-index:9}
+#field{width:100%;height:100%;touch-action:none;cursor:crosshair;background:center/cover url("arena.png")}
+#match:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#020c1766,transparent 12%,transparent 84%,#030f1eb0);z-index:0}
+.panel,#cast,#hint,#buff,#boss{z-index:1}
+.panel{position:absolute;background:linear-gradient(145deg,#0b2530f5,#06101df5);border:1px solid #d5b67c;box-shadow:0 3px 13px #020e1c66,inset 0 0 0 3px #05131d}
+#waveBar{left:23px;top:16px;min-width:184px;padding:10px 19px;font:23px var(--display);color:var(--gold)}
+#incoming{display:block;font:15px "Segoe UI",sans-serif;color:#c2d8d8;margin-top:3px}
+#heart,#boss,#store{left:50%;transform:translateX(-50%)}
+#heart{top:13px;width:340px;padding:9px 18px 12px;color:var(--gold)}
+#heart>div:first-child{justify-content:space-between;margin-bottom:6px}
+#core{font-size:15px;font-variant-numeric:tabular-nums}
+.meter{height:10px;background:#03090e;box-shadow:0 0 0 1px #879c9655}
+.meter div{height:100%;background:linear-gradient(#ffe892,#db8734);transition:width .1s}
+#boss{top:87px;width:280px;padding:4px 10px 9px;color:#ffc2ac;font-size:16px}
+#bossLife{background:#ef684e}
+#buff{top:145px;padding:9px 17px}
+#heroBar{left:22px;bottom:16px;height:77px;gap:13px;padding:9px 18px 9px 9px}
+.face{height:62px;width:62px;border:2px solid var(--trim);border-radius:50%;background-position:var(--x) 10%}
+.vitals{width:160px}#heroName{font:19px var(--display);margin-bottom:6px}
+#life{background:linear-gradient(#9bf0c4,#43a888)}#health{font-size:14px;color:#d3e2e4}
+#wallet{color:var(--gold);font-weight:bold;font-size:19px;min-width:52px}
+#cast{position:absolute;bottom:19px;right:22px;height:63px;font:21px var(--display);color:var(--gold);gap:18px}
+kbd{font:600 15px "Segoe UI",sans-serif;border:1px solid #c8caba7a;border-radius:4px;padding:4px 7px;color:var(--ivory);min-width:64px}
+#hint{font-size:15px;padding:7px 14px;bottom:21px;white-space:nowrap}
+#store{bottom:88px;padding:11px 15px 15px;min-width:612px}
+.storeTitle{justify-content:space-between;color:var(--gold);font:21px var(--display);margin-bottom:10px}
+#next{border-color:#7c9786;height:33px;box-shadow:none;color:var(--frost);font:600 15px "Segoe UI",sans-serif}
+#offers{gap:10px}
+#offers button{display:block;font-size:16px;height:60px;text-align:left;padding:5px 12px;width:193px;line-height:1.4}
+#offers button small{display:block;font-size:13px;font-weight:400;color:#d6e5e5}
+#offers b{color:var(--gold);float:right}
+#offers button:disabled{opacity:.65}
+.medal{width:82px;margin-bottom:16px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+nav{z-index:2} #toast{bottom:105px} #code{user-select:all} #store{bottom:100px}
