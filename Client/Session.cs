@@ -21,10 +21,6 @@ public partial class MainWindow
     private bool Hosting => host != null || online?.Hosting == true;
     private MapTransfer transfer = new();
     private bool confirming;
-    private static string ShortTitle(string value) =>
-        new System.Globalization.StringInfo(value) is { LengthInTextElements: > 21 } info
-            ? info.SubstringByTextElements(0, 20) + "…" : value;
-
     private void ChooseNetwork()
     {
         Begin("Создать комнату");

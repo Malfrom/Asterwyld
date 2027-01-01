@@ -65,7 +65,7 @@ dotnet run --project Tests -c Release
 dotnet publish Client -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.4.0`.
+Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.4.1`.
 
 ## Экспериментальная поддержка Epic Online Services
 

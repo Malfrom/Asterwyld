@@ -36,6 +36,14 @@ internal static class TransferTests
             throw new Exception("accepted changed rules");
         }
         catch (InvalidDataException) { Check(true, "changed map rejected"); }
+        try
+        {
+            var mislabeled = preview with { Offer = preview.Offer! with { Version = "2.3.5" } };
+            await new MapTransfer().Resolve(mislabeled, _ => true, _ => Task.FromResult<Board?>(
+                mislabeled with { Map = map }));
+            throw new Exception("accepted mismatched version");
+        }
+        catch (InvalidDataException) { Check(true, "version different from approved offer rejected"); }
         var approved = await transfer.Resolve(preview, _ => true, Fetch);
         Check(approved.Map?.Moves == map.Moves && approved.Offer == null, "P2P transfer after consent");
         await transfer.Resolve(preview, _ => throw new Exception("repeat prompt"), Fetch);
