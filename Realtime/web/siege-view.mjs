@@ -146,6 +146,7 @@ export function createView(canvas,mini,map,roster,goods){
   const mask=fog(s.vision)
   const self=s.heroes.find(h=>h.id===me)
   if(!self)return
+  if(s.heroes.some(h=>h.departed))s={...s,heroes:s.heroes.filter(h=>!h.departed)}
   const scene=s.stage==='scene'&&map.encounters?.scene
   const elapsed=scene?scene.duration-(s.deadline-s.time):0
   const award=map.encounters?.podium
@@ -190,10 +191,14 @@ export function createView(canvas,mini,map,roster,goods){
   tower(bx,by,65,'#65ead7',t)
   if(s.core.shield)ring(bx,by,93,'#73bcff',t)
   bar(bx,by-118,110,s.core.hp/s.core.maxHp,'#75e4c1')
+  const captions=[]
   for(const e of s.enemies){
    const x=px(e.x),y=py(e.y)
    if(x<-100||x>1380||y<-50||y>825)continue
-   if(e.structure){tower(x,y,42,'#ff745a',t);bar(x,y-80,78,e.hp/e.maxHp,'#ed705d');label(x,y-90,map.types[e.kind]?.name??'Башня')}
+   if(e.structure){
+    tower(x,y,42,'#ff745a',t)
+    captions.push({x,y:y-90,name:map.types[e.kind]?.name??'Башня',hp:e.hp/e.maxHp,priority:e.id===self.focus})
+   }
    else beast(e,x,y,t)
    if(e.id===self.focus)ring(x,y,32,'#ffce87',t)
   }
@@ -203,6 +208,15 @@ export function createView(canvas,mini,map,roster,goods){
    gem(c,x,y-8,u.defender?18:11,u.defender?'#ffc974':'#758efe')
    if(u.defender)label(x,y-38,'Защитник','#ffdf94')
   }
+  const occupied=[]
+  function caption(x,y,name,hp,color,ink,width){
+   c.font='600 13px "Segoe UI"'
+   const half=Math.max(width,c.measureText(name).width)/2+5
+   for(let j=0;j<12&&occupied.some(q=>Math.abs(x-q.x)<half+q.half&&Math.abs(y-q.y)<31);j++)y-=31
+   occupied.push({x,y,half})
+   label(x,y,name,ink)
+   bar(x,y+7,width,hp,color)
+  }
   for(const h of s.heroes){
    const x=px(h.x),y=py(h.y),hero=roster.heroes[h.kind],own=h===self
    c.save();c.globalAlpha=h.hp>0?1:.42
@@ -210,9 +224,19 @@ export function createView(canvas,mini,map,roster,goods){
    const z=y-21+(h.moving?Math.sin(14*t)*3:0)
    c.save();c.beginPath();c.arc(x,z,24,0,tau);c.clip();c.translate(x-24,z-24);drawPortrait(c,hero,ids.indexOf(h.kind),48);c.restore()
    circle(c,x,z,24,null,own?'#ffc972':hero.color,2)
-   bar(x,y-55,67,h.hp/h.maxHp,own?'#81f59d':'#62dec9')
-   label(x,y-62,h.name+'  '+h.level,own?'#ffe299':'#acfafa')
    c.restore()
+  }
+  for(const h of [self,...s.heroes.filter(u=>u!==self)]){
+   const own=h===self
+   caption(px(h.x),py(h.y)-62,h.name+'  '+h.level,h.hp/h.maxHp,own?'#81f59d':'#62dec9',own?'#ffe299':'#acfafa',67)
+  }
+  const shown=[]
+  for(const a of captions.sort((a,b)=>Number(b.priority)-Number(a.priority)||a.y-b.y)){
+   const repeat=shown.some(b=>a.name===b.name&&Math.hypot(a.x-b.x,a.y-b.y)<160)
+   if(!repeat||a.priority||a.hp<1){
+    caption(a.x,a.y,a.name,a.hp,'#ed705d','#ffedbe',78)
+    shown.push(a)
+   }
   }
 
   for(const v of s.support||[])if(v.room===self.room){

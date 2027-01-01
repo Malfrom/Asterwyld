@@ -32,7 +32,7 @@
 Для проверки с соседним репозиторием карты выполните из Realtime в PowerShell
 
 ```powershell
-foreach ($test in 'draft','vision','world','encounters','rescue','departures','spellrules','champions','goods','tactics') {
+foreach ($test in 'draft','vision','world','encounters','rescue','survival','departures','spellrules','champions','goods','tactics') {
     node "tests/$test.mjs"
     if ($LASTEXITCODE) { throw $test }
 }

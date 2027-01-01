@@ -240,14 +240,15 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    place(h,around(reg(h.room),h.index,s.heroes.length,kind==='trial'?160:400))
   }
  }
- function restore(){
+ function restore(reward){
   for(const a of s.support)champ.clearBodies?.(ctx,a.room)
   s.support=[]
   const rooms=new Set(s.heroes.filter(h=>h.saved).map(h=>h.room))
   s.summons=s.summons.filter(u=>!rooms.has(u.room))
   s.enemies=s.enemies.filter(e=>!e.special)
   for(const h of s.heroes)if(h.saved){
-   if(s.event?.kind==='survival'&&!h.benched)items.reward(h,ctx,50000,0)
+   delete h.returnAt
+   if(s.event?.kind==='survival'&&!h.benched)items.reward(h,ctx,reward??goods.income.eventSurvivor,0)
    if(s.event?.kind==='trial')h.lumber=0
    place(h,h.saved);h.room=h.saved.room;delete h.saved;h.benched=false;champ.reset(h,ctx);heal(h)
   }
@@ -358,7 +359,8 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    case 'survival':
     startEvent('survival',v.seconds)
     spawn(map.survival,reg(31),{immortal:true,boss:true,special:true,room:31,wait:s.time+v.unlockAfter,damage:280,
-     patrol:map.patrol&&{start:s.time+v.unlockAfter,index:0}})
+     level:map.patrol?.heroLevel??map.types[map.survival].level,
+     patrol:map.patrol&&{start:s.time+(map.patrol.firstOrderDelay??v.unlockAfter),index:0}})
     break
    case 'trial':
     startEvent('trial',v.seconds)
@@ -372,7 +374,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
      {boss:true,duel:true,room:v.region,special:true,loot:map.drops[n],wait:s.time+v.intro}))
     break
    case 'duelEnd':case 'trialEnd':case 'survivalEnd':
-    restore();note('Возвращение в крепость','portal');break
+    restore(v.reward);note('Возвращение в крепость','portal');break
   }
  }
  function toRoom(h,id){
@@ -475,14 +477,21 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   u.x+=(p.x-u.x)*t;u.y+=(p.y-u.y)*t
   return t===1
  }
+ function inArena(p){
+  const [x0,y0,x1,y1]=map.patrol.bounds
+  return p.x>=x0&&p.x<=x1&&p.y>=y0&&p.y<=y1
+ }
  function moveHero(h,dt){
+  if(h.returnAt&&s.time+1e-8>=h.returnAt){
+   delete h.returnAt;place(h,reg(h.room));fx('portal',h.x,h.y);return
+  }
   const a={x:h.x,y:h.y},speed=h.move*dt*(h.rooted>s.time?0:h.chilled>s.time?.72:1)
   if(h.dx||h.dy){
    const x=h.x+h.dx*speed,y=h.y+h.dy*speed
    if(nav.pass(x,h.y))h.x=x
    if(nav.pass(h.x,y))h.y=y
   }else if(h.path.length&&move(h,h.path[0],speed))h.path.shift()
-  if(h.room&&!beside(h,reg(h.room),h.room===31?730:830)){h.x=a.x;h.y=a.y;h.path=[]}
+  if(h.room&&(s.event?.kind==='survival'&&map.patrol?.bounds?!inArena(h):!beside(h,reg(h.room),h.room===31?730:830))){h.x=a.x;h.y=a.y;h.path=[]}
   if(!h.saved&&h.arena!=null&&beside(h,reg(map.arenas[h.arena].exit),128))leave(h)
   h.moving=dist(h,a)>.01
   if(h.x!==a.x)h.facing=Math.sign(h.x-a.x)
@@ -492,6 +501,10 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   const [offset,x,y]=config.route[a.index]
   if(s.time>=a.start+offset){
    if(x==='enrage'){e.power=config.empowered;fx('warn',e.x,e.y)}
+   else if(x==='random'&&config.bounds){
+    const [x0,y0,x1,y1]=config.bounds
+    a.to={x:x0+Math.random()*(x1-x0),y:y0+Math.random()*(y1-y0)}
+   }
    else if(x==='random')a.to=around(origin,Math.random(),1,config.radius*Math.sqrt(Math.random()))
    else {a.to={x:origin.x+x,y:origin.y+y};e.power=1}
    if(++a.index===config.route.length){a.start+=config.period;a.index=0}
@@ -611,7 +624,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  }
  function switchHero(h){
   const r=h.reserve
-  if(!r||!alive(h)||!alive(r)||!draft&&(h.room||s.event))return false
+  if(!r||!alive(h)||!alive(r)||h.returnAt||!draft&&(h.room||s.event))return false
   if(draft){
    for(const k of ['arena','room','saved','training','benched']){r[k]=h[k];delete h[k]}
    r.goodsState.cooldowns=h.goodsState.cooldowns
@@ -739,10 +752,33 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    case 'books':return confirm(items.books(h,ctx))
    case 'use':{
     if(!index||!h.bag[slot])return false
-    const r=items.use(h,ctx,slot)
+    const a=goods.items[h.bag[slot].id].action
+    const blink=a?.type==='blink'&&map.patrol?.bounds
+    let dest
+    if(blink){
+     if(h.returnAt||h.goodsState.cooldowns[a.group??a.type]>s.time)return false
+     if(x!==undefined||y!==undefined){
+      if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>20000||Math.abs(y)>20000)return false
+      dest={x,y}
+     }else dest=goods.home
+     const k=Math.min(1,a.range/(dist(h,dest)||1))
+     const p={x:h.x+(dest.x-h.x)*k,y:h.y+(dest.y-h.y)*k}
+     if(s.event?.kind!=='survival'){
+      if(h.room&&!beside(p,reg(h.room),h.room===31?730:830))return false
+      if(!nav.pass(p.x,p.y))return confirm({message:'Нет места для скачка'})
+      const path=nav.route(h,p)
+      if(!path.length||dist(path.at(-1),p)>nav.step)return confirm({message:'Путь закрыт'})
+     }
+    }
+    const r=items.use(h,ctx,slot,dest)
+    if(r.ok&&blink){
+     place(h,h)
+     if(s.event?.kind==='survival'&&!inArena(dest))h.returnAt=s.time+map.patrol.resetAfter
+     return confirm(r)
+    }
     if(r.ok&&h.saved&&!beside(h,reg(h.room),1200)){
      if(s.event.kind==='duel')signal('duelEnd')
-     else h.benched=true
+     else {h.benched=true;delete h.returnAt}
     }
     if(r.ok&&h.arena!=null&&!beside(h,reg(h.room),1200))leave(h)
     return confirm(r)

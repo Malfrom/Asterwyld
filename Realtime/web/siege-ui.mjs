@@ -397,7 +397,7 @@ export async function start(scenario){
   for(let i=0;i<6;i++){
    const o=h.bag[i],b=btn('',()=>act({type:'use',slot:i}),'tile')
    if(o){
-    const d=g.items[o.id];tooltip(b,d.name+'\n'+d.description+'\nПКМ · положить на землю')
+    const d=g.items[o.id];tooltip(b,d.name+'\n'+d.description+(d.action?.type==='blink'&&map.patrol?.bounds?'\nКлавиша предмета · скачок к курсору':'')+'\nПКМ · положить на землю')
     b.append(glyph(o.id,true),node('span','rank',o.charges??''))
     b.oncontextmenu=e=>{e.preventDefault();act({type:'drop',slot:i})}
    }
@@ -453,6 +453,12 @@ export async function start(scenario){
   act({type:'dir',x:p('KeyD','ArrowRight')-p('KeyA','ArrowLeft'),y:p('KeyW','ArrowUp')-p('KeyS','ArrowDown')})
  }
  const moves=['KeyD','KeyA','KeyS','KeyW','ArrowLeft','ArrowUp','ArrowDown','ArrowRight']
+ let cursor
+ $('scene').onpointermove=e=>{
+  const b=e.currentTarget.getBoundingClientRect()
+  cursor=[(e.clientX-b.left)*1280/b.width,(e.clientY-b.top)*720/b.height]
+ }
+ $('scene').onpointerleave=()=>cursor=null
  document.addEventListener('keydown',e=>{
   if(draft?.active){
    if(tab==='dismiss'){if(e.code==='Escape')hide();return}
@@ -469,7 +475,11 @@ export async function start(scenario){
   else if(e.code==='KeyK')book()
   else if(e.code==='Space'){act({type:'objective'});follow(me)}
   else if(/^Digit[1-6]$/.test(e.code))useSkill(Number(e.code.slice(-1))-1,e.shiftKey)
-  else if(/^Key[ZXCVBN]$/.test(e.code))act({type:'use',slot:'ZXCVBN'.indexOf(e.code[3])})
+  else if(/^Key[ZXCVBN]$/.test(e.code)){
+   const slot='ZXCVBN'.indexOf(e.code[3])
+   const aim=cursor&&map.patrol?.bounds&&g.items[mine()?.bag[slot]?.id]?.action?.type==='blink'
+   act({type:'use',slot,...(aim?view.world(...cursor):{})})
+  }
   else return
   e.preventDefault()
  })
