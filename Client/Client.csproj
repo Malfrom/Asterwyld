@@ -11,5 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="../Online/Online.csproj" />
     <Resource Include="Hall.png" />
+    <EmbeddedResource Include="Audio/*.wav"/>
+    <EmbeddedResource Include="NAudio-LICENSE.txt"/>
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
   </ItemGroup>
 </Project>

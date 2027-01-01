@@ -26,6 +26,20 @@ Check(Versions.Stable("v0.10.0") > Versions.Stable("v0.9.9") &&
     Versions.Stable("v0.3.0-beta") == null, "stable versions");
 
 AdventureTests.Run();
+MapLibraryTests.Run();
+var data = Directory.CreateTempSubdirectory("AsterwyldAudio-");
+try
+{
+    var file = Path.Combine(data.FullName, "volume.txt");
+    Check(AudioSettings.Load(file) == new AudioSettings(50, 50), "music and effects default to 50");
+    new AudioSettings(0, 78).Save(file);
+    Check(AudioSettings.Load(file) == new AudioSettings(0, 78), "mute and separate volume persist");
+    new AudioSettings(110, -5).Save(file);
+    Check(AudioSettings.Load(file) == new AudioSettings(100, 0), "volume clamped");
+    File.WriteAllText(file,"oops");
+    Check(AudioSettings.Load(file) == new AudioSettings(50, 50), "damaged preferences use defaults");
+}
+finally { data.Delete(true); }
 await TransferTests.Run();
 var clock = new TestClock();
 var rooms = new Rooms(clock);
@@ -50,6 +64,17 @@ while (board.Phase != "end")
 Check(board.Cards.All(c => c != 0) && board.Message.Contains("Победа"), "pairs completed with visible information");
 rooms.Execute(solo.Token, new("back", board.Revision));
 var guest = rooms.Enter(new("Друг", board.Code, "", Catalog.Protocol));
+var beforeJoin = guest.Board with { Revision = guest.Board.Revision - 1, Members = [guest.Board.Members[0]] };
+var readyOnly = guest.Board with { Revision = guest.Board.Revision + 1,
+    Members = [guest.Board.Members[0], guest.Board.Members[1] with { Ready = true }] };
+Check(LobbyChanges.Compare(beforeJoin, guest.Board, solo.Id) == LobbySound.Arrival, "guest arrival cue");
+Check(LobbyChanges.Compare(guest.Board, readyOnly, solo.Id) == LobbySound.None, "ready is silent");
+Check(LobbyChanges.Compare(guest.Board, guest.Board, solo.Id) == LobbySound.None, "poll is silent");
+Check(LobbyChanges.Compare(guest.Board, beforeJoin with {Revision = readyOnly.Revision}, solo.Id)
+    == LobbySound.Departure, "guest departure cue");
+Check(LobbyChanges.Compare(guest.Board, readyOnly with { Members = [guest.Board.Members[0],
+    guest.Board.Members[1] with { Id = Guid.NewGuid() }] }, solo.Id)
+    == (LobbySound.Arrival | LobbySound.Departure), "same count different players");
 clock.Advance(46);
 rooms.Sweep();
 Check(rooms.Execute(solo.Token, new("poll", 0))!.Members.Length == 1, "idle guest expires");

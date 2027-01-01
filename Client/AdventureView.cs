@@ -19,7 +19,7 @@ public partial class MainWindow
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Открыть карту", Filter = OpenMapFilter, DefaultExt = MapExtension, CheckFileExists = true
+            Title = "Добавить карту в библиотеку", Filter = OpenMapFilter, DefaultExt = MapExtension, CheckFileExists = true
         };
         if (dialog.ShowDialog(this) != true) return;
         try
@@ -28,18 +28,11 @@ public partial class MainWindow
             if (!extension.Equals(MapExtension, StringComparison.OrdinalIgnoreCase) &&
                 !extension.Equals(LegacyMapExtension, StringComparison.OrdinalIgnoreCase))
                 throw new RuleError($"Выберите файл с расширением {MapExtension} или {LegacyMapExtension}.");
-            using var file = File.OpenRead(dialog.FileName);
-            long length = file.Length;
-            if (length > AdventureMap.MaxBytes)
-                throw new RuleError($"Карта должна занимать не больше {AdventureMap.MaxBytes / 1024} КБ.");
-            var bytes = new byte[(int)length];
-            file.ReadExactly(bytes);
-            customMap = AdventureMap.Parse(bytes);
-            chosen = Catalog.Find("adventure")!;
-            Home();
+            ChooseEntry(library.Import(ReadMap(dialog.FileName)));
+            Notice.Text = "Карта выбрана и сохранена в «Моих картах».";
         }
         catch (RuleError e) { Notice.Text = e.Message; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Notice.Text = "Не удалось прочитать карту. Проверьте доступ к файлу.";
         }
@@ -57,6 +50,8 @@ public partial class MainWindow
         {
             if (!Path.GetExtension(dialog.FileName).Equals(MapExtension, StringComparison.OrdinalIgnoreCase))
                 throw new RuleError($"Укажите расширение {MapExtension} для файла карты.");
+            if (Path.GetFullPath(dialog.FileName).StartsWith(mapRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new RuleError("Для экспорта выберите папку за пределами библиотеки.");
             var bytes = MapTransfer.Encode(map);
             AdventureMap.Parse(bytes);
             File.WriteAllBytes(dialog.FileName, bytes);

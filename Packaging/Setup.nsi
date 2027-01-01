@@ -11,7 +11,7 @@ ManifestDPIAware true
 Var ExistingDir
 Var ExistingKey
 Var LegacyDir
-!define VERSION "0.3.0"
+!define VERSION "0.4.0"
 Name "Asterwyld"
 Caption "Установка Asterwyld"
 OutFile "..\dist\AsterwyldSetup.exe"
@@ -37,7 +37,7 @@ VIAddVersionKey "LegalCopyright" "Malfrom"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\AsterwyldLauncher.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить Asterwyld"
-!define MUI_FINISHPAGE_TEXT "Asterwyld установлена. Для собственной карты выберите в главном меню «Загрузить карту». Пример «Ледяной перевал» находится в папке Maps."
+!define MUI_FINISHPAGE_TEXT "Asterwyld установлена. Для собственной карты выберите в главном меню «+ Добавить». Пример «Ледяной перевал» находится в папке Maps."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -102,6 +102,7 @@ Section "Платформа и лаунчер" Core
   File "..\dist\Asterwyld.exe"
   SetOutPath "$INSTDIR"
   File "..\dist\AsterwyldLauncher.exe"
+  File "..\Client\NAudio-LICENSE.txt"
   !ifdef WITH_EOS
     File "..\dist\EOS-ThirdPartyNotices.txt"
   !endif
@@ -129,7 +130,7 @@ Section "Платформа и лаунчер" Core
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APPKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${APPKEY}" "URLInfoAbout" "https://github.com/Malfrom/Asterwyld"
-  WriteRegDWORD HKCU "${APPKEY}" "EstimatedSize" 77500
+  WriteRegDWORD HKCU "${APPKEY}" "EstimatedSize" 99500
   WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
   ${If} ${Errors}
@@ -202,6 +203,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Update\Asterwyld.exe"
   Delete "$INSTDIR\AsterwyldLauncher.exe"
   Delete "$INSTDIR\EOS-ThirdPartyNotices.txt"
+  Delete "$INSTDIR\NAudio-LICENSE.txt"
   ${If} ${Errors}
     MessageBox MB_ICONSTOP "Закройте Asterwyld и повторите удаление." /SD IDOK
     SetErrorLevel 1

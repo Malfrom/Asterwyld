@@ -69,6 +69,7 @@ public partial class MainWindow
         lastSuccess = DateTime.UtcNow;
         if (failedPoll) { Notice.Text = ""; failedPoll = false; }
         if (state == null || board.Revision <= state.Revision) return;
+        audio?.Lobby(LobbyChanges.Compare(state, board, me));
         state = board;
         RenderRoom();
     }
@@ -163,6 +164,7 @@ public partial class MainWindow
     {
         if (state == null) return;
         if (reason == null && Hosting && state.Members.Length > 1 && !ConfirmClose()) return;
+        if (!Hosting && state.Phase == "lobby") audio?.Lobby(LobbySound.Departure);
         Body.IsEnabled = false;
         await Disconnect();
         Home();
@@ -209,12 +211,22 @@ public partial class MainWindow
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F11) { ToggleScreen(); e.Handled = true; }
+        if (e.Key == Key.Escape && SoundPanel.IsVisible)
+        {
+            SoundPanel.Visibility = Visibility.Collapsed;
+            AudioToggle.Focus();
+            PlayClick();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.F11) { ToggleScreen(); PlayClick(); e.Handled = true; }
         if (e.Key == Key.Escape && !entering)
         {
             if (editing) { editing = false; RenderRoom(); }
             else if (state == null && Brand.Visibility != Visibility.Visible) Home();
             else if (WindowStyle == WindowStyle.None) ToggleScreen();
+            else return;
+            PlayClick();
             e.Handled = true;
         }
     }
@@ -222,6 +234,7 @@ public partial class MainWindow
     private bool update;
     private void OnLaunch(object sender, RoutedEventArgs args)
     {
+        StartAudio();
 #if WITH_EOS
         pulse.Tick += (_, _) =>
         {

@@ -16,7 +16,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Asterwyld Launcher")]
 [assembly: AssemblyCompany("Malfrom")]
 [assembly: AssemblyProduct("Asterwyld")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 internal sealed class ReleaseInfo
 {
@@ -48,7 +48,7 @@ internal static class Updater
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.3.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.0");
         client.Timeout = TimeSpan.FromMinutes(5);
         client.MaxResponseContentBufferSize = 1024 * 1024;
         return client;

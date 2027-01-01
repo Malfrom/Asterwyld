@@ -36,6 +36,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ConfigureAudio();
+        PreviewMouseDown += (_, _) =>
+        {
+            if (SoundPanel.IsVisible && !SoundPanel.IsMouseOver && !AudioToggle.IsMouseOver)
+                SoundPanel.Visibility = Visibility.Collapsed;
+        };
         foreach (var path in new[] { profile, ProfilePath("RuneHall") })
         {
             try
@@ -114,10 +120,18 @@ public partial class MainWindow : Window
             if (active) { option.BorderBrush = Frost; option.Background = Ink("#D3133949"); }
             Add(option);
         }
+        var files = new DockPanel();
+        var import = ButtonFor("+  Добавить", LoadAdventure);
+        import.ToolTip = "Добавить карту из файла";
+        import.Margin = new Thickness(9,7,0,0);
+        DockPanel.SetDock(import, Dock.Right);
+        files.Children.Add(import);
         var file = ButtonFor(chosen.Id == "adventure" && customMap != null
-            ? "Карта  ·  " + ShortTitle(customMap.Title) + "   ↗" : "Загрузить карту", LoadAdventure);
+            ? new TextBlock { Text = "Карты  ·  " + customMap.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 288, ToolTip = customMap.Title } : "Мои карты", ShowLibrary);
         if (chosen.Id == "adventure") { file.BorderBrush = Frost; file.Background = Ink("#D3133949"); }
-        Add(file);
+        files.Children.Add(file);
+        Add(files);
         Add(Text(chosen.Rules, 16, Dim), 8);
         Add(ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true), 11);
         Add(ButtonFor("Войти по приглашению", JoinPage), 10);
@@ -197,6 +211,7 @@ public partial class MainWindow : Window
             me = welcome.Id;
             lastSuccess = DateTime.UtcNow;
             state = welcome.Board;
+            if (!Hosting) audio?.Lobby(LobbySound.Arrival);
             RenderRoom();
             timer.Start();
         }
@@ -283,7 +298,7 @@ public partial class MainWindow : Window
                     () => Act("choose", game: other.Id)), 9);
             }
             else if (s.Map is { } level)
-                Add(ButtonFor(ShortTitle(level.Title) + "   ·   Сохранить карту", () => SaveAdventure(level)), 9);
+                Add(ButtonFor(Text(level.Title + "   ·   Сохранить в мои карты", 17), () => KeepMap(level)), 9);
             else Add(Text(game.Title, 24, Frost, true), 14);
             Add(Text(game.Rules, 16, Dim), 8);
             Add(Text($"Игроки  {s.Members.Length} / {Catalog.Limit}", 16, Gold), 13);
