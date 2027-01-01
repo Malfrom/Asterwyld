@@ -1,6 +1,7 @@
 import {createDirector} from './director.mjs'
 import {createChampions} from './champions.mjs'
 import {createGoods} from './goods.mjs'
+import {createTactics} from './tactics.mjs'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -95,6 +96,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(s.summons.length>=96)s.summons.shift()
   s.summons.push({id:++serial,owner:h.id,x,y,damage,attack:0,until:s.time+duration,range:options.range||440,interval:options.interval||1.1,stationary:!!options.stationary,splash:options.splash||0,targets:options.targets||1,slow:options.slow||0})
  }
+ const tactics=createTactics(map,s,{spawn,hurt,fx})
  const ctx={get heroes(){return s.heroes},get enemies(){return s.enemies},get time(){return s.time},hit,fx,summon,level,stats:champ.stats,home}
  for(const [index,p] of players.entries()){
   const h={id:p.id,name:p.name.slice(0,32),kind:p.kind,level:1,kills:0,raids:0,score:0,attack:0,respawn:0,xp:0,next:cfg.startingXp,auto:false,facing:1,spent:[],index}
@@ -117,6 +119,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    damage:Math.min(t.damage,cfg.damageCap+t.damage*cfg.damageScale)*(1+(D-1)*.18),
    range:clamp(t.range,130,980),regen:Math.min(t.regen||0,hp*.001),gold:t.gold||100,
    stun:0,slow:0,pulse:hard?6:0,room:0,mana:t.mana||0,...attrs,hp}
+  tactics.init(e)
   s.enemies.push(e)
   return e
  }
@@ -141,12 +144,17 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  function hit(h,e,damage,fromBase=false){
   if(!fromBase&&h&&(h.room||0)!==e.room)return
   if(!h||!alive(e)||!Number.isFinite(damage)||damage<=0||(e.immortal&&!e.special)||e.wait>s.time)return
-  let armor=e.armor
+  if(e.ward>s.time||e.evade&&Math.random()<e.evade)return
+  if(!fromBase&&h.weakUntil>s.time)damage*=1-h.weakRate
+  damage*=1-(e.resist||0)
+  let armor=e.armor+(e.plated>s.time?e.plate:0)+(e.protection>s.time?e.guard:0)
   if(e.final)armor+=s.enemies.filter(v=>v.post&&alive(v)).length*5
   const amount=Math.max(1,Math.round(damage*(armor>=0?1/(1+.06*armor):2-.94**-armor)))
+  const reflected=!fromBase&&e.spikes>s.time?Math.min(e.hp,amount)*e.returnRate:0
   e.hp=Math.max(e.immortal?1:0,e.hp-amount)
   e.flash=s.time
   if(!e.hp)death(h,e)
+  if(reflected>0&&h.hp>0)hurt(h,null,reflected)
  }
  function death(h,e){
   if(e.dead)return
@@ -385,7 +393,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
 
  function hurt(h,e,amount){
   if(!alive(h)||h.invulnerable>0||h.benched)return
-  champ.hurt(h,ctx,e,amount)
+  champ.hurt(h,ctx,e,amount*(h.exposed>s.time?1+h.vulnerability:1))
   if(h.hp>0)return
   h.hp=0;h.moving=false;fx('fallen',h.x,h.y)
   if(h.saved){
@@ -406,7 +414,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   return t===1
  }
  function moveHero(h,dt){
-  const a={x:h.x,y:h.y},speed=h.move*dt
+  const a={x:h.x,y:h.y},speed=h.move*dt*(h.rooted>s.time?0:h.chilled>s.time?.72:1)
   if(h.dx||h.dy){
    const x=h.x+h.dx*speed,y=h.y+h.dy*speed
    if(nav.pass(x,h.y))h.x=x
@@ -430,7 +438,11 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   return !!a.to
  }
  function enemy(e,dt){
-  if(!alive(e)||e.wait>s.time||e.immortal&&!e.special||e.structure&&!e.damage)return
+  if(!alive(e)||e.wait>s.time)return
+  if(e.expires<=s.time||e.master&&!s.enemies.some(u=>u.id===e.master&&alive(u))){e.hp=0;return}
+  tactics.field(e)
+  if(e.immortal&&!e.special||e.structure&&!e.damage)return
+  if(e.swift>s.time)dt*=1+e.haste
   if(e.stun>0){e.stun-=dt;return}
   e.hp=Math.min(e.maxHp,e.hp+e.regen*dt)
   if(e.taunt>0)e.taunt-=dt
@@ -439,6 +451,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   const can=h=>alive(h)&&!h.benched&&!h.invisible&&!h.concealed&&(h.room||0)===e.room
   let h=e.taunt>0?s.heroes.find(h=>h.id===e.tauntBy&&can(h)):null
   h??=nearest(s.heroes,e,e.boss||e.room?1900:Math.max(630,e.range),can)
+  if(h&&tactics.cast(e,h))return
   if(e.jump!=null&&(e.jump-=dt)<=0&&h){
    e.jump=30;fx('warn',h.x,h.y);e.land={x:h.x,y:h.y,at:s.time+1}
   }
@@ -461,7 +474,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(e.attack>0||!e.damage||(!h&&p!==base))return
   e.attack=e.interval
   fx(e.boss?'heavy':'enemy',e.x,e.y,p.x,p.y)
-  if(h)hurt(h,e,e.damage*(e.power||1))
+  if(h)tactics.strike(e,h,e.damage*(e.power||1))
   else if(base.shield<=0){
    base.hp=Math.max(0,base.hp-e.damage*(base.garrison?cfg.garrisonDamage:1))
    fx('core',base.x,base.y)
@@ -491,7 +504,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(h.attack>0)return
   const e=focus&&beside(h,focus,h.range+95)?focus:nearest(s.enemies,h,h.range+95,valid)
   if(!e)return
-  h.attack=Math.max(.08,h.interval);h.facing=Math.sign(e.x-h.x)||1
+  h.attack=Math.max(.08,h.interval)*(h.chilled>s.time?1.25:1);h.facing=Math.sign(e.x-h.x)||1
   if(h.auto)for(const [i,a] of h.skills.entries())if(a.rank&&!a.passive&&!a.cd&&!a.active&&champ.cast(h,ctx,i))break
   if(alive(e))champ.attack(h,ctx,e)
  }
@@ -643,6 +656,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   s.shops=items.summoned
   if(s.stage==='scene'||s.frozen>s.time)return
   base.shield=Math.max(0,base.shield-dt)
+  tactics.tick()
   for(const h of s.heroes)if(!s.event||h.saved)hero(h,dt)
   s.summons=s.summons.filter(v=>v.until>s.time)
   if(!s.event)allies(dt)

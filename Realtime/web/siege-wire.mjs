@@ -16,6 +16,7 @@ export function pack(s){
   drops:s.drops.map(d=>({...point(d),id:d.id,item:typeof d.item==='string'?d.item:d.item.id})),
   shops:s.shops.map(p=>({...point(p),id:p.id})),fx:s.fx.map(f=>({...f,...point(f),tx:Math.round(f.tx),ty:Math.round(f.ty)})),
   summons:s.summons.map(point),
+  zones:s.zones.map(z=>({...point(z),r:z.r,at:z.at,room:z.room})),
   enemies:s.enemies.map(e=>[e.id,e.kind,Math.round(e.x),Math.round(e.y),Math.ceil(e.hp),Math.ceil(e.maxHp),
     (e.boss?1:0)+(e.structure?2:0)+(e.stun>0?4:e.slow>0?8:0)+(e.final?16:0)+(e.immortal?32:0),e.room,e.slot||0])}
  const size=()=>enc.encode(JSON.stringify({type:'state',state})).length
@@ -32,6 +33,7 @@ export function unpack(s,players,map,roster,goods){
  if(!s||!['fight','won','lost'].includes(s.phase)||!str(s.stage,32)||!Object.hasOwn(map.objective,s.stage)||
    !str(s.mode,32)||!Object.hasOwn(map.director.modes,s.mode)||!finite(s.time)||!finite(s.deadline)||
    ![s.wave,s.tier,s.lanes].every(x=>finite(x))||!xy(s.core)||![s.core.hp,s.core.maxHp,s.core.shield].every(x=>finite(x))||
+   !list(s.zones,32,z=>xy(z)&&finite(z.at)&&finite(z.r,2500)&&z.r>0&&Number.isInteger(z.room))||
    !list(s.targets,16,xy)||!list(s.summons,96,xy)||!list(s.open,64,Number.isInteger)||!list(s.completed,8,Number.isInteger)||
    !list(s.shops,100,p=>xy(p)&&str(p.id,12)&&Object.hasOwn(goods.shops,p.id))||
    !list(s.drops,75,d=>xy(d)&&Number.isInteger(d.id)&&str(d.item,16))||

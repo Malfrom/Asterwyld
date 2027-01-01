@@ -27,7 +27,7 @@
     <GetFileHash Files="$(BastionPackage)" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="MapHash"/>
     </GetFileHash>
-    <Error Condition="'$(MapHash)'!='E4C4D7F541E2C0B8771072D93FE4BD8679C8FACBF742D5F88B530BC141602778'"
+    <Error Condition="'$(MapHash)'!='DD248711C088A5E3951849F91B7E107BEF41B6C04399BCC40BF316DBD6DA00A8'"
            Text="Пакет Бастиона повреждён. Удалите $(BastionPackage) и повторите сборку."/>
   </Target>
 </Project>

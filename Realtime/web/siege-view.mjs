@@ -160,6 +160,11 @@ export function createView(canvas,mini,map,roster,goods){
    poly(c,[x-15,y+9,x-15,y-11,x+15,y-11,x+15,y+9],'#5a3421','#d2aa62')
    poly(c,[x-22,y-8,x,y-26,x+22,y-8],'#ba5936','#ffd481');gem(c,x,y,8,'#ffbc3d')
   }
+  for(const z of s.zones)if(z.room===(self.room||0)&&z.at-s.time<=1.5){
+   const x=px(z.x),y=py(z.y),r=z.r*cam.zoom
+   circle(c,x,y,r,'#ec392432','#ff9869',2)
+   ring(x,y,r*Math.max(.04,1-(z.at-s.time)/1.5),'#ffdfaa',t)
+  }
   for(const a of s.drops){pool(c,px(a.x),py(a.y),23,'#ffd663a8');gem(c,px(a.x),py(a.y),9,'#ffb62e')}
   const bx=px(s.core.x),by=py(s.core.y)
   tower(bx,by,65,'#65ead7',t)
