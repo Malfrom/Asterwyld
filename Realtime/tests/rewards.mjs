@@ -21,7 +21,7 @@ const tower={id:'tower',owner:8,defender:true}
  const {heroes:[a,b,c],grant}=match(3)
  b.x=1200;c.x=1201
  for(let i=0;i<8;i++)assert.deepEqual(grant(tower,enemy({owner:10})),{counted:false,raid:false})
- assert.deepEqual([a.xp,b.xp,c.xp],[21,21,0])
+ assert.deepEqual([a.xp,b.xp,c.xp],[16,16,0])
  for(const h of [a,b,c])assert.deepEqual([h.gold,h.kills,h.goodsKills,h.raids,h.score],[1000,0,0,0,0])
  assert.equal(tower.kills,undefined)
  grant(c,enemy())
@@ -31,21 +31,23 @@ const tower={id:'tower',owner:8,defender:true}
 {
  const {heroes,grant}=match(8)
  grant(tower,enemy())
- assert(heroes.every(h=>h.xp===0&&h.pendingXp===.65625))
+ assert(heroes.every(h=>h.xp===0&&h.pendingXp===0))
  for(let i=1;i<32;i++)grant(tower,enemy())
- assert(heroes.every(h=>h.xp===21&&h.pendingXp===0&&h.kills===0))
+ assert(heroes.every(h=>h.xp===0&&h.pendingXp===0&&h.kills===0))
+ grant(tower,enemy({level:2}))
+ assert(heroes.every(h=>h.xp===1&&h.pendingXp===0))
 }
 {
  const {heroes:[a,b,c,d],grant}=match(4)
  a.hp=0;b.departed=true;c.benched=true;d.x=1800
  grant(tower,enemy())
  assert.deepEqual([a.xp,b.xp,c.xp,d.xp],[0,0,0,5])
- assert.equal(d.pendingXp,.25)
+ assert.equal(d.pendingXp,0)
  grant(tower,enemy({master:1,gold:0}))
- assert.equal(d.pendingXp,.875)
+ assert.equal(d.pendingXp,0)
  d.x=0;a.hp=100;a.level=20
  grant(tower,enemy())
- assert.deepEqual([a.xp,d.xp,d.pendingXp],[0,10,.5])
+ assert.deepEqual([a.xp,d.xp,d.pendingXp],[0,9,0])
 }
 {
  const {heroes:[h],grant}=match()
@@ -88,12 +90,19 @@ const tower={id:'tower',owner:8,defender:true}
 {
  const {heroes:[h],grant}=match()
  for(let i=0;i<39;i++)grant(tower,enemy())
- assert.deepEqual([h.level,h.xp,h.pendingXp,h.next],[2,4,.75,200])
+ assert.deepEqual([h.level,h.xp,h.pendingXp,h.next],[1,195,0,200])
  assert.deepEqual([h.kills,h.score,h.gold],[0,0,1000])
  const building={id:'tower1',structure:true}
  grant(building,enemy())
- assert.deepEqual([h.xp,h.gold,h.kills],[10,1000,0])
+ assert.deepEqual([h.level,h.xp,h.gold,h.kills],[2,0,1000,0])
  assert.equal(building.kills,undefined)
+}
+{
+ const archived=structuredClone(map)
+ delete archived.combat.experience.award
+ const {heroes:[h],grant}=match(1,undefined,archived)
+ for(let i=0;i<39;i++)grant(tower,enemy())
+ assert.deepEqual([h.level,h.xp,h.pendingXp],[2,4,.75])
 }
 {
  const {heroes:[h],grant}=match(1,undefined,{...map,rewards:undefined,combat:undefined,encounters:undefined})

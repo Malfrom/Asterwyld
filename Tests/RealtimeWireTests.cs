@@ -86,7 +86,7 @@ public static class RealtimeWireTests
 
     private static void Departure()
     {
-        var host = new PeerHost("Хост", "bastion", null, "0.5.1");
+        var host = new PeerHost("Хост", "bastion", null, "0.5.2");
         Guid Join(string peer)
         {
             var joined = host.Handle(peer, new(1, Catalog.Protocol, peer, null));

@@ -62,6 +62,20 @@ invalid(b=>b.fx.at(-1).key='guardShot')
 invalid(b=>b.fx.at(-1).tx++)
 invalid(b=>b.fx.at(-1).at++)
 invalid(b=>b.towers.find(row=>row[0]===gun.id)[1]=1)
+{
+ const flight={key:'cannonShot',id:1,x:0,y:-8704,tx:420,ty:-8704,arc:.35,distance:700,progress:.4}
+ const data=send({...s,projectiles:[flight]})
+ assert.deepEqual(receive(data).projectiles,[flight])
+ assert.equal(receive({...data,projectiles:[...data.projectiles,...data.projectiles]}),null)
+ for(const [index,value] of [[0,0],[1,99],[2,NaN],[3,22001],[4,-99999],[6,-1],[7,Infinity],[8,1001]]){
+  const bad=structuredClone(data)
+  bad.projectiles[0][index]=value
+  assert.equal(receive(bad),null)
+ }
+ const many=send({...s,projectiles:Array.from({length:300},(_,i)=>({...flight,id:i+1}))})
+ assert.equal(receive(many).projectiles.length,128)
+ assert.equal(many.projectiles.at(-1)[0],300)
+}
 assert.equal(receive({...old,fx:[effect('guardShot',watch)]},legacy),null)
 
 // A crowded frame may drop ordinary enemies, never the positions of ruins.

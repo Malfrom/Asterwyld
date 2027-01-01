@@ -60,10 +60,39 @@ for(const [roll,raw] of [[0,451],[.99999,454]]){
  game.step(.05)
  const state=game.state,hero=state.heroes[0],raider=state.enemies.find(v=>v.kind===wave.unit)
  state.enemies=[raider]
+ for(const tower of state.towers)tower.hp=0
  Object.assign(raider,{attack:0,x:hero.x-200,y:hero.y})
  const before=hero.hp
  game.step(.05)
  assert.equal(hero.armor,29.25)
- assert(Math.abs(before-hero.hp-raw*.5/(1+.06*29.25))<1e-8)
+ const arrow=state.projectiles.find(p=>p.key==='enemy')
+ assert.equal(arrow.distance,200)
+ for(let i=0;i<4;i++)game.step(.05)
+ assert.equal(hero.hp,before)
+ assert.equal(arrow.progress,.9)
+ game.step(.05)
+ // Regeneration follows the impact in this same simulation tick.
+ assert(Math.abs(before-hero.hp+hero.regen*.05-raw*.5/(1+.06*29.25))<1e-8)
+}
+{
+ const cfg=structuredClone(map)
+ cfg.director.start=['raid']
+ cfg.director.tasks.raid.after=.05
+ const game=createCampaign(cfg,r,g,[{...players[0],kind:'Emoo'}],'normal')
+ const state=game.state,hero=state.heroes[0]
+ for(const tower of state.towers)tower.hp=0
+ game.step(.05)
+ const enemy=state.enemies.find(v=>v.kind===wave.unit)
+ state.enemies=[enemy]
+ Object.assign(enemy,{x:hero.x+270,y:hero.y,stun:5,regen:0})
+ hero.attack=0
+ game.step(.05)
+ const hp=enemy.hp
+ assert.equal(state.projectiles.length,1)
+ assert.equal(state.projectiles[0].distance,270)
+ for(let i=0;i<5;i++)game.step(.05)
+ assert.equal(enemy.hp,hp)
+ game.step(.05)
+ assert(enemy.hp<hp)
 }
 console.log('OK · solo checkpoints · hero, damage, gear, upgrades, wire, raid and bounties')

@@ -310,6 +310,19 @@ export function createView(canvas,mini,map,roster,goods){
    c.save();c.globalAlpha=Math.min(1,(v.life-age)/Math.max(.01,v.life-v.fade))
    label(px(v.x),py(v.y)-76-age*29,String(v.value),'#bcffaa',20);c.restore()
   }
+  // The host supplies the actual position of each projectile. The arc
+  // only raises its sprite above the ground plane, never its hit point.
+  for(const p of s.projectiles||[]){
+   const shell=p.key==='cannonShot',hostile=p.key==='enemy'||p.key==='heavy'
+   const color=shell?'#ffb15e':hostile?'#ff7461':'#87fff1'
+   const q=p.progress,altitude=4*p.arc*p.distance*cam.zoom*q*(1-q)
+   const x=px(p.x),y=py(p.y)-14-altitude
+   const dx=px(p.tx)-x,dy=py(p.ty)-14-y
+   const tail=(shell?13:9)*unit/Math.max(1,Math.hypot(dx,dy))
+   c.beginPath();c.moveTo(x-dx*tail,y-dy*tail);c.lineTo(x,y)
+   c.strokeStyle=color;c.lineWidth=shell?3:1.6;c.stroke()
+   circle(c,x,y,(shell?4:2)*unit,shell?'#342636':'#fffbea',color)
+  }
   for(const a of s.fx){
    const f=clamp((s.time-a.at)/.6,0,1),x=px(a.x),y=py(a.y)-14,X=px(a.tx),Y=py(a.ty)-14
    c.save();c.globalAlpha=1-f
@@ -322,8 +335,18 @@ export function createView(canvas,mini,map,roster,goods){
     }
     c.restore();continue
    }
+   if(a.key==='guardImpact'||a.key==='cannonImpact'){
+    const heavy=a.key==='cannonImpact',color=heavy?'#ffab54':'#77fff1'
+    pool(c,x,y,(heavy?39:19)*unit,color)
+    if(heavy)circle(c,x,y,42*f*unit,null,color,2)
+    c.restore();continue
+   }
    if(a.key==='guardShot'||a.key==='cannonShot'){
     const heavy=a.key==='cannonShot',color=heavy?'#ffab54':'#77fff1'
+    if(map.combat?.projectiles){
+     if(f<.25)pool(c,x,py(a.y)-6*unit,17*unit,color)
+     c.restore();continue
+    }
     const cy=py(a.y)-6*unit,u=Math.min(1,f*(heavy?2.4:4))
     const xAt=k=>x+(X-x)*k,yAt=k=>cy+(Y-cy)*k-(heavy?100*unit*k*(1-k):0)
     if(u<1){

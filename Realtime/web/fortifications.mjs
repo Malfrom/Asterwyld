@@ -1,4 +1,6 @@
 import {rollDice} from './combat.mjs'
+import {createProjectiles} from './projectiles.mjs'
+import {canAttack,preferTarget} from './targeting.mjs'
 
 const distance2=(a,b)=>(a.x-b.x)**2+(a.y-b.y)**2
 
@@ -12,10 +14,11 @@ export function createTowers(map){
  })
 }
 
-export function createFortifications(map,s,{hit,fx,random=Math.random,combat}={}){
+export function createFortifications(map,s,{hit,fx,random=Math.random,combat,projectiles}={}){
  const cfg=map.fortifications
  if(!cfg)return null
  const towers=s.towers=createTowers(map)
+ const shots=projectiles??createProjectiles(s)
  const locks=new Map()
  const profile=e=>map.combat?.types?.[e.kind]
  const category=e=>e.structure?'structure':(e.flying??profile(e)?.flying)?'air':'ground'
@@ -24,12 +27,13 @@ export function createFortifications(map,s,{hit,fx,random=Math.random,combat}={}
 
  // The campaign selects heroes and scripted objectives. Only intercept
  // attackers that have a live building within acquisition or weapon reach.
- function target(e){
+ function target(e,lock){
   if(e.room||e.hp<=0||e.structure||e.anchored||e.wait>s.time||e.returning)return null
   const reach=Math.max(profile(e)?.acquire??630,e.range??0)
   let best=null,limit=Infinity
-  for(const t of towers)if(t.hp>0){
+  for(const t of towers)if(t.hp>0&&(!combat?.targeting||canAttack(map,e,t))){
    const d=distance2(e,t)
+   if(t===lock&&d<=(reach+t.radius)**2)return t
    if(d<limit&&d<=(reach+t.radius)**2){best=t;limit=d}
   }
   return best
@@ -54,7 +58,8 @@ export function createFortifications(map,s,{hit,fx,random=Math.random,combat}={}
   let choice=null,limit=Infinity
   for(const e of s.enemies){
    const d=distance2(t,e)
-   if(d>t.range**2||d>=limit||!eligible(e))continue
+   if(d>t.range**2||!eligible(e))continue
+   if(combat?.targeting?(!canAttack(map,t,e)||!preferTarget(map,t,e,choice?.e,s.time)):d>=limit)continue
    const group=category(e)
    const weapon=type.weapons.find(w=>d<=w.range**2&&w.targets.includes(group))
    if(!weapon)continue
@@ -66,22 +71,31 @@ export function createFortifications(map,s,{hit,fx,random=Math.random,combat}={}
 
  function shoot(t,type,{e,weapon:w}){
   const damage=w.damage+rollDice(w.dice,w.sides,random)
-  const {x,y}=e
-  fx(type.fx,t.x,t.y,x,y)
-  hit(t,e,damage)
-  if(!w.splash)return
-  // One shell has one damage roll. Use the impact position even if the
-  // primary hit kills or relocates the target.
-  for(const other of s.enemies){
-   if(other===e||!eligible(other)||!w.splashTargets.includes(category(other)))continue
-   const d=(other.x-x)**2+(other.y-y)**2
-   const ring=w.splash.find(([radius])=>d<=radius**2)
-   if(ring)hit(t,other,damage*ring[1])
-  }
+  fx(type.fx,t.x,t.y,e.x,e.y)
+  shots.launch({
+   key:type.fx,from:t,to:e,speed:w.speed,arc:w.arc,homing:w.homing,
+   valid:unit=>unit.hp>0&&!unit.dead&&!unit.room&&s.enemies.includes(unit),
+   impact(x,y){
+    if(w.speed)fx(type.fx==='guardShot'?'guardImpact':'cannonImpact',x,y)
+    if(!w.splash){
+     if(eligible(e)&&w.targets.includes(category(e))&&s.enemies.includes(e))hit(t,e,damage)
+     return
+    }
+    // Artillery strikes the designated ground point. Even the original
+    // target must still be in the blast radius to take this shell's damage.
+    for(const other of s.enemies){
+     if(!eligible(other)||!w.splashTargets.includes(category(other)))continue
+     const d=(other.x-x)**2+(other.y-y)**2
+     const ring=w.splash.find(([radius])=>d<=radius**2)
+     if(ring)hit(t,other,damage*ring[1])
+    }
+   }
+  },-t.attack)
  }
 
  function step(dt){
   if(!(dt>0)||!Number.isFinite(dt))return
+  if(!projectiles)shots.step(dt)
   for(const t of towers)if(t.hp>0){
    const type=cfg.types[t.kind]
    t.hp=Math.min(t.maxHp,t.hp+(type.regen??0)*dt)

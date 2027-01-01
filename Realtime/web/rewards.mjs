@@ -11,7 +11,7 @@ export function createRewards(map,s,{items,ctx,combat,level,random=Math.random})
   return base+rollDice(dice,sides,random)
  }
  function experience(h,e){
-  const shares=combat?combat.grant(e,s.heroes):s.heroes
+  const shares=combat?combat.grant(e,s.heroes,h):s.heroes
    .filter(a=>a.hp>0&&a.level<cap&&(a===h||(a.room||0)===e.room&&Math.hypot(a.x-e.x,a.y-e.y)<=2000))
    .map(a=>[a,Math.max(1,Math.round((5*e.level+5)*.21))])
   for(const [a,share] of shares){

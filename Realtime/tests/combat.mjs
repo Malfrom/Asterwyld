@@ -20,10 +20,15 @@ assert.equal(c.multiplier(u,h,'attack'),.5/1.6)
 assert.equal(c.multiplier(h,h,'attack',-2),2-.94**2)
 assert.equal(Object.values(c.damage).flatMap(Object.values).length,56)
 const other={...h,x:-1}
-assert.deepEqual(c.grant(u,[h,other]),[[h,5.25]])
-assert.deepEqual(c.grant({...u,x:1300},[h,other]),[[h,2.625],[other,2.625]])
-assert.deepEqual(c.grant({...u,level:3,master:1},[h]),[[h,6.3]])
+assert.deepEqual(c.grant(u,[h,other]),[[h,5]])
+assert.deepEqual(c.grant({...u,x:1300},[h,other]),[[h,2],[other,2]])
+assert.deepEqual(c.grant({...u,level:3,master:1},[h]),[[h,6]])
 assert.deepEqual(c.grant({...u,kind:'Hmbr',level:6},[h]),[[h,84]])
+assert.deepEqual(c.grant({...u,kind:'uzg1',structure:true},[h]),[])
+assert.deepEqual(c.grant({...u,kind:'ndt2',structure:true},[h]),[[h,5]])
+const noTowers=createCombat({...m.combat,experience:{...m.combat.experience,buildingKills:false}},20)
+assert.deepEqual(noTowers.grant(u,[h],{structure:true}),[])
+assert.deepEqual(noTowers.grant(u,[h],h),[[h,5]])
 const guard={postOrigin:{x:0,y:0},x:601,y:0}
 assert(!c.returnToPost(guard,1))
 guard.lastHit=4

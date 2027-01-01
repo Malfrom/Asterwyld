@@ -14,12 +14,12 @@ namespace Asterwyld;
 internal static class Bastion
 {
     private static readonly string[] LegacyKinds = ["knight", "ranger", "mage"];
-    internal static bool IsSiege(string version) => version is NetworkVersion or "0.5.0" or "0.4.0" or "0.3.0";
+    internal static bool IsSiege(string version) => version is NetworkVersion or "0.5.1" or "0.5.0" or "0.4.0" or "0.3.0";
     internal static IReadOnlyList<string> Kinds => IsSiege(Version) ? Catalog.Heroes : LegacyKinds;
     private static readonly MapProject Project = new("StarfallBastion", "Бастион Зорепада", "realtime");
     internal static readonly MapRelease[] History = MapReleases.History(Project, Resource("Battle/versions.json"));
     // Network play uses the scenario compatible with the peer protocol. Archived builds remain playable solo.
-    internal const string NetworkVersion = "0.5.1";
+    internal const string NetworkVersion = "0.5.2";
     internal static string Version { get; private set; } = NetworkVersion;
     private static Dictionary<string, byte[]> Files = Load(NetworkVersion);
     private static JsonElement Heroes = ReadHeroes(Files);

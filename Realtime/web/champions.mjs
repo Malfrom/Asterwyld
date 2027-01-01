@@ -366,6 +366,16 @@ export function createChampions(roster,enabled=()=>true){
       delete h.buffs.stealth;stats(h)
     }
     h.idle=0;h.concealed=false
+    const key=h.range<=200?'sword':heroes[h.kind].look==='mage'?'bolt':'bow'
+    if(ctx.fire&&ctx.combat?.profile(h).missile){
+      ctx.fire(h,e,key,()=>resolveHit(h,ctx,e,b,roll,amount))
+    }else{
+      resolveHit(h,ctx,e,b,roll,amount)
+      fx(ctx,key,h,e)
+    }
+    return true
+  }
+  function resolveHit(h,ctx,e,b,roll,amount){
     if(h.bonuses.bash&&roll(h.bonuses.bash))stun(e,1)
     if(b.chill||b.slow)slow(e,b.chill||1)
     if(b.shred)mark(e,'gear',ctx,5,{shred:Math.abs(b.shred)})
@@ -403,9 +413,7 @@ export function createChampions(roster,enabled=()=>true){
     }
     if(h.bonuses.splash)for(const x of near(ctx.enemies,e,250))if(x!==e)hit(h,ctx,x,amount*h.bonuses.splash)
     const dealt=hit(h,ctx,e,amount,'attack')
-    if(b.lifesteal)heal(h,dealt*b.lifesteal)
-    fx(ctx,h.range<=200?'sword':heroes[h.kind].look==='mage'?'bolt':'bow',h,e)
-    return true
+    if(b.lifesteal&&live(h))heal(h,dealt*b.lifesteal)
   }
   function enemies(h,ctx){
     return ctx.enemies.filter(e=>live(e)&&!e.immortal&&!e.aura&&!(e.wait>ctx.time)&&(e.room||0)===(h.room||0))

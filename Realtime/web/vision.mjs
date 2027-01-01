@@ -29,6 +29,7 @@ export function visibleState(s){
  const seen=p=>canSee(s,p)
  const enemies=s.enemies.filter(seen)
  return {...s,enemies,heroes:s.heroes.map(h=>h.focus&&!enemies.some(e=>e.id===h.focus)?{...h,focus:0}:h),
+  projectiles:s.projectiles?.filter(a=>visibleEffect(s,a)),
   drops:s.drops.filter(seen),zones:s.zones.filter(seen),tags:s.tags.filter(seen),fx:s.fx.filter(a=>visibleEffect(s,a))}
 }
 export function createVision(map,s,items){
