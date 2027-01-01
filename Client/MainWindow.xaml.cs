@@ -126,12 +126,18 @@ public partial class MainWindow : Window
         import.Margin = new Thickness(9,7,0,0);
         DockPanel.SetDock(import, Dock.Right);
         files.Children.Add(import);
-        var file = ButtonFor(chosen.Id == "adventure" && customMap != null
-            ? new TextBlock { Text = MapLabel(customMap), TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 288, ToolTip = MapLabel(customMap) + "  ·  " + selectedMapId?[..8] } : "Мои карты", ShowLibrary);
+        var find = ButtonFor("Найти карту", GitMaps);
+        find.ToolTip = "Поиск и загрузка карт с GitHub";
+        find.Margin = new Thickness(9,7,0,0);
+        DockPanel.SetDock(find, Dock.Right);
+        files.Children.Add(find);
+        var file = ButtonFor("Мои карты", ShowLibrary);
         if (chosen.Id == "adventure") { file.BorderBrush = Frost; file.Background = Ink("#D3133949"); }
         files.Children.Add(file);
         Add(files);
+        if (chosen.Id == "adventure" && customMap != null)
+            Add(new TextBlock { Text = MapLabel(customMap), TextTrimming = TextTrimming.CharacterEllipsis,
+                FontSize = 17, Foreground = Frost, ToolTip = MapLabel(customMap) + "  ·  " + selectedMapId?[..8] }, 7);
         Add(Text(chosen.Rules, 16, Dim), 8);
         Add(ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true), 11);
         Add(ButtonFor("Войти по приглашению", JoinPage), 10);
@@ -277,6 +283,7 @@ public partial class MainWindow : Window
     private void RenderRoom()
     {
         if (state is not { } s || editing) return;
+        audio?.Scene(s);
         var game = Catalog.Find(s.Game)!;
         if (s.Phase == "lobby")
         {

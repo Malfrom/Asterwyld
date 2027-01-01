@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 
 namespace Asterwyld;
 
-public sealed record MapProject(string Id, string Title, string Kind);
+public sealed record MapProject(string Id, string Title, string Kind)
+{
+    public bool CanDownload => Kind == "adventure";
+}
 public sealed record MapRelease(string Version, int Bytes, string Sha256)
 {
     public string File(MapProject project) => $"{project.Id}/{Version}/" +
@@ -29,6 +32,18 @@ public sealed record MapRelease(string Version, int Bytes, string Sha256)
 
 public static class MapReleases
 {
+    public static MapProject[] Search(IEnumerable<MapProject> catalog, string query, bool downloadableOnly)
+    {
+        static string Fold(string value) => value.ToLowerInvariant().Replace('ё','е');
+        var terms = Fold(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return catalog.Where(map =>
+        {
+            if (downloadableOnly && !map.CanDownload) return false;
+            var name = Fold(map.Title + " " + map.Id);
+            return terms.All(term => name.Contains(term, StringComparison.Ordinal));
+        }).OrderByDescending(map => map.CanDownload).ToArray();
+    }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, AllowDuplicateProperties = false, MaxDepth = 5

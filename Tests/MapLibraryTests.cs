@@ -19,6 +19,15 @@ internal static class MapLibraryTests
     {
         string catalog = Path.Combine(AppContext.BaseDirectory, "Maps");
         var projects = MapReleases.Catalog(File.ReadAllBytes(Path.Combine(catalog, "catalog.json")));
+        MapProject[] search = [new("IcePass","Ледяной перевал","adventure"),
+            new("Green","Зелёный лес","adventure"), new("Castle","Замок","realtime")];
+        Check(MapReleases.Search(search, "  ПЕРЕВ  лед ", false).Single() == search[0], "search title by fragments");
+        Check(MapReleases.Search(search, "icePass", false).Single() == search[0], "search by id");
+        Check(MapReleases.Search(search, "зелен", false).Single() == search[1], "search without diaeresis");
+        Check(MapReleases.Search(search, "", true).Length == 2 && MapReleases.Search(search, "замок", true).Length == 0,
+            "search downloadable maps only");
+        Check(MapReleases.Search(search, "  ", false).Length == 3 && MapReleases.Search(search, "[.*", false).Length == 0,
+            "search empty and literal");
         foreach (var project in projects)
         {
             var history = MapReleases.History(project, File.ReadAllBytes(Path.Combine(catalog, project.Id, "versions.json")));

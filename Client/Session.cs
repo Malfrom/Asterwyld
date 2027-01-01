@@ -135,6 +135,7 @@ public partial class MainWindow
         host = null;
         guest = null;
         state = null;
+        audio?.Scene(null);
         transfer = new();
         editing = failedPoll = false;
         try
@@ -232,6 +233,7 @@ public partial class MainWindow
     private void OnLaunch(object sender, RoutedEventArgs args)
     {
         StartAudio();
+        if (Environment.GetCommandLineArgs().Skip(1).Contains("--maps")) GitMaps();
 #if WITH_EOS
         pulse.Tick += (_, _) =>
         {

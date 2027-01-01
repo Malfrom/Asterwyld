@@ -110,7 +110,7 @@ public partial class MainWindow
         var open = ButtonFor("+  Из файла", LoadAdventure, true);
         open.Margin = new Thickness(0,0,5,0);
         actions.Children.Add(open);
-        var git = ButtonFor("Версии с GitHub", () => GitMaps());
+        var git = ButtonFor("Поиск на GitHub", GitMaps);
         git.Margin = new Thickness(5,0,0,0);
         actions.Children.Add(git);
         Add(actions, 16);

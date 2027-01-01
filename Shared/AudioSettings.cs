@@ -1,5 +1,23 @@
 namespace Asterwyld;
 
+public enum Theme { Menu, IcePass, Meadow, Silent }
+
+public static class Soundtrack
+{
+    public static Theme For(Board? board)
+    {
+        if (board == null || board.Phase == "lobby") return Theme.Menu;
+        if (board.Game != "adventure") return board.Game is "stones" or "pairs" ? Theme.Meadow : Theme.Silent;
+        return board.Map?.Music switch
+        {
+            "none" => Theme.Silent,
+            "ice-pass" => Theme.IcePass,
+            null when board.Map?.Title == "Ледяной перевал" => Theme.IcePass,
+            _ => Theme.Meadow
+        };
+    }
+}
+
 public readonly record struct AudioSettings(int Music, int Effects)
 {
     public static AudioSettings Load(string path)

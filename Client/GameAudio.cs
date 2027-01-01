@@ -13,7 +13,12 @@ namespace Asterwyld;
 internal sealed class GameAudio : IWaveProvider, IDisposable
 {
     public WaveFormat WaveFormat { get; } = new(32000, 16, 2);
-    private readonly short[] music = Load("Stars");
+    private readonly Dictionary<Theme,short[]> tracks = new()
+    {
+        [Theme.Menu] = Load("Stars"), [Theme.IcePass] = Load("IcePass"),
+        [Theme.Meadow] = Load("Meadow"), [Theme.Silent] = [0,0]
+    };
+    private Theme playing = Theme.Menu, requested = Theme.Menu;
     private readonly short[][] cues = [Load("Switch"), Load("Arrival"), Load("Departure")];
     private readonly int[] positions = [-1, -1, -1];
     private readonly object gate = new();
@@ -50,6 +55,10 @@ internal sealed class GameAudio : IWaveProvider, IDisposable
         }
     }
     internal void Click() => Cue(0);
+    internal void Scene(Board? board)
+    {
+        lock (gate) requested = Soundtrack.For(board);
+    }
     internal void Lobby(LobbySound changes)
     {
         if (changes.HasFlag(LobbySound.Departure)) Cue(2);
@@ -64,9 +73,19 @@ internal sealed class GameAudio : IWaveProvider, IDisposable
         var block = MemoryMarshal.Cast<byte, short>(buffer.AsSpan(offset,count));
         lock (gate)
         {
+            var music = tracks[playing];
             for (int i=0; i<block.Length; ++i)
             {
-                musicGain += Math.Clamp(targetMusic - musicGain, -0.0004f, 0.0004f);
+                // Finish fading the previous track before starting the next one, on a stereo frame boundary.
+                if (requested != playing && musicGain == 0 && (cursor & 1) == 0)
+                {
+                    playing = requested;
+                    music = tracks[playing];
+                    cursor = 0;
+                }
+                float target = requested == playing ? targetMusic : 0;
+                float step = target > musicGain ? 0.000045f : 0.00016f;
+                musicGain += Math.Clamp(target - musicGain, -step, step);
                 float value = music[cursor++] * musicGain;
                 if (cursor == music.Length) cursor = 0;
                 for (int j=0; j<positions.Length; ++j)
@@ -127,6 +146,7 @@ public partial class MainWindow
         try
         {
             audio = new GameAudio();
+            audio.Scene(state);
             audio.Volume(Levels);
             audio.Start();
             AudioStatus.Visibility = Visibility.Collapsed;

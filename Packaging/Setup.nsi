@@ -11,7 +11,7 @@ ManifestDPIAware true
 Var ExistingDir
 Var ExistingKey
 Var LegacyDir
-!define VERSION "0.4.1"
+!define VERSION "0.4.2"
 Name "Asterwyld"
 Caption "Установка Asterwyld"
 OutFile "..\dist\AsterwyldSetup.exe"
@@ -130,7 +130,7 @@ Section "Платформа и лаунчер" Core
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${APPKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegStr HKCU "${APPKEY}" "URLInfoAbout" "https://github.com/Malfrom/Asterwyld"
-  WriteRegDWORD HKCU "${APPKEY}" "EstimatedSize" 99500
+  WriteRegDWORD HKCU "${APPKEY}" "EstimatedSize" 116000
   WriteRegDWORD HKCU "${APPKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${APPKEY}" "NoRepair" 1
   ${If} ${Errors}

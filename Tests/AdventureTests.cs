@@ -24,6 +24,20 @@ internal static class AdventureTests
             """;
         static AdventureMap Parse(string text) => AdventureMap.Parse(Encoding.UTF8.GetBytes(text));
         var level = Parse(json);
+        var winter = level with { Music = "ice-pass" };
+        Check(AdventureMap.Parse(MapTransfer.Encode(winter)).Music == "ice-pass", "map music survives transfer");
+        Reject<RuleError>(() => (level with {Music = "../menu.wav"}).Validate(), "reject audio path");
+        var session = new Board("ROOM",1,"adventure",[],"lobby",0,[],0,"",winter);
+        Check(Soundtrack.For(null) == Theme.Menu && Soundtrack.For(session) == Theme.Menu, "menu and lobby soundtrack");
+        var playing = session with {Phase="play"};
+        Check(Soundtrack.For(playing) == Theme.IcePass && Soundtrack.For(playing with {Phase="end"}) == Theme.IcePass,
+            "play and results keep the map theme");
+        Check(Soundtrack.For(playing with { Map = level with { Title = "Ледяной перевал" } }) == Theme.IcePass,
+            "original Ice Pass music");
+        Check(Soundtrack.For(playing with {Map=level}) == Theme.Meadow &&
+            Soundtrack.For(playing with {Map=level with { Music="none" }}) == Theme.Silent, "map music fallback and opt out");
+        Check(Soundtrack.For(playing with {Game="pairs",Phase="reveal",Map=null}) == Theme.Meadow &&
+              Soundtrack.For(playing with {Game="stones",Map=null}) == Theme.Meadow, "no menu track in built-in games");
         Check(level.StartIndex() == 4 && level.Title == "Шахта", "read UTF-8 map");
         Check(level.Version == null && !System.Text.Encoding.UTF8.GetString(MapTransfer.Encode(level)).Contains("version"),
             "legacy content and hashes preserved");

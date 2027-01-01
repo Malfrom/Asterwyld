@@ -16,7 +16,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Asterwyld Launcher")]
 [assembly: AssemblyCompany("Malfrom")]
 [assembly: AssemblyProduct("Asterwyld")]
-[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyVersion("0.4.2.0")]
 
 internal sealed class ReleaseInfo
 {
@@ -48,7 +48,7 @@ internal static class Updater
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.2");
         client.Timeout = TimeSpan.FromMinutes(5);
         client.MaxResponseContentBufferSize = 1024 * 1024;
         return client;
@@ -197,7 +197,8 @@ internal sealed class Launcher : Form
     private readonly ProgressBar bar;
     private readonly CancellationTokenSource cancel = new CancellationTokenSource();
 
-    private Launcher()
+    private bool openCatalog;
+    private Launcher(bool maps)
     {
         Text = "Asterwyld";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -209,6 +210,12 @@ internal sealed class Launcher : Form
         BackColor = Color.FromArgb(8, 24, 42);
         Controls.Add(new Label { Text = "Asterwyld", Location = new Point(28, 22), AutoSize = true,
             Font = new Font("Georgia", 28), ForeColor = Color.FromArgb(242,211,155) });
+        openCatalog = maps;
+        var search = new Button { Location = new Point(309, 28), Size = new Size(135, 38),
+            Font = new Font("Segoe UI", 10), FlatStyle = FlatStyle.Flat,
+            ForeColor = Color.FromArgb(133,233,224), Text = maps ? "В меню" : "Найти карту" };
+        search.Click += (s,e) => { openCatalog = !openCatalog; search.Text = openCatalog ? "В меню" : "Найти карту"; };
+        Controls.Add(search);
         status = new Label { Location = new Point(32, 90), Size = new Size(420, 50),
             Font = new Font("Segoe UI", 11), ForeColor = Color.WhiteSmoke };
         bar = new ProgressBar { Location = new Point(34, 145), Size = new Size(410, 8) };
@@ -231,7 +238,7 @@ internal sealed class Launcher : Form
             }, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             if (game == null) throw new InvalidDataException();
-            Process.Start(new ProcessStartInfo(game) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(game) });
+            Process.Start(new ProcessStartInfo(game, openCatalog ? "--maps" : "") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(game) });
         }
         catch (Exception)
         {
@@ -260,7 +267,7 @@ internal sealed class Launcher : Form
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Launcher());
+            Application.Run(new Launcher(args.Length == 1 && args[0] == "--maps"));
             return 0;
         }
     }

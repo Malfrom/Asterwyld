@@ -20,6 +20,9 @@ public sealed record AdventureMap(
     [JsonPropertyName("version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Version { get; init; }
 
+    [JsonPropertyName("music"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Music { get; init; }
+
     public static bool ValidVersion(string? value) => value is { Length: >= 5 and <= 32 } &&
         Versions.Stable(value) is { } v && v.ToString(3) == value;
     private static readonly JsonSerializerOptions FileOptions = new()
@@ -50,6 +53,8 @@ public sealed record AdventureMap(
     public void Validate()
     {
         if (Format != 1) throw new RuleError("Поддерживается только формат карты 1.");
+        if (Music is not (null or "ice-pass" or "meadow" or "none"))
+            throw new RuleError("Для музыки карты укажите ice-pass, meadow или none.");
         if (Version != null && !ValidVersion(Version))
             throw new RuleError("Версия карты должна состоять из трёх чисел, например 1.2.0.");
         if (Title is not { Length: >= 1 and <= 60 } || Title.Trim() != Title ||
