@@ -11,7 +11,7 @@ ManifestDPIAware true
 Var ExistingDir
 Var ExistingKey
 Var LegacyDir
-!define VERSION "0.5.2"
+!define VERSION "0.6.0"
 Name "Asterwyld"
 Caption "Установка Asterwyld"
 OutFile "..\dist\AsterwyldSetup.exe"

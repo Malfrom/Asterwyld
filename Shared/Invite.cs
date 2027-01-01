@@ -110,7 +110,7 @@ public sealed class GuestConnection : IDisposable
         foreach (var member in board.Members)
         {
             if (member == null || member.Id == Guid.Empty || !ids.Add(member.Id) ||
-                member.Hero is not ("knight" or "ranger" or "mage") ||
+                !Catalog.Heroes.Contains(member.Hero) ||
                 member.Name is not { Length: >= 1 and <= 18 } || member.Name.EndsWith(' ') ||
                 !Regex.IsMatch(member.Name, @"\A[\p{L}\p{Nd}_-][\p{L}\p{Nd}_ -]{0,17}\z") ||
                 !names.Add(member.Name))

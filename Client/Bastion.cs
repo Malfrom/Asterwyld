@@ -13,14 +13,15 @@ namespace Asterwyld;
 // Only the pinned data archive is read as a map. All executable resources belong to the client.
 internal static class Bastion
 {
-    internal static readonly string[] Kinds = ["knight", "ranger", "mage"];
+    private static readonly string[] LegacyKinds = ["knight", "ranger", "mage"];
+    internal static IReadOnlyList<string> Kinds => Version == NetworkVersion ? Catalog.Heroes : LegacyKinds;
     private static readonly MapProject Project = new("StarfallBastion", "Бастион Зорепада", "realtime");
     internal static readonly MapRelease[] History = MapReleases.History(Project, Resource("Battle/versions.json"));
     // Network play uses the scenario compatible with the peer protocol. Archived builds remain playable solo.
-    internal const string NetworkVersion = "0.2.0";
+    internal const string NetworkVersion = "0.3.0";
     internal static string Version { get; private set; } = NetworkVersion;
     private static Dictionary<string, byte[]> Files = Load(NetworkVersion);
-    private static JsonElement Heroes = JsonSerializer.Deserialize<JsonElement>(Files["scenario.json"]).GetProperty("heroes");
+    private static JsonElement Heroes = ReadHeroes(Files);
     internal static string Name(string kind) => Heroes.GetProperty(kind).GetProperty("name").GetString()!;
     internal static string Detail(string kind) => Heroes.GetProperty(kind).GetProperty("description").GetString()!;
     internal static Stream? Open(string file) => Files.TryGetValue(file, out var data) ?
@@ -44,8 +45,9 @@ internal static class Bastion
         using var source = new MemoryStream(data, writable:false);
         using var archive = new ZipArchive(source);
         var files = new Dictionary<string,byte[]>();
-        string[] names = version == "0.1.0" ? ["scenario.json", "arena.png", "heroes.png"] :
-            ["scenario.json", "arena.png", "heroes.png", "music.mp3"];
+        var names = new List<string> { "scenario.json", "arena.png", "heroes.png" };
+        if (version != "0.1.0") names.Add("music.mp3");
+        if (version == NetworkVersion) names.AddRange(["roster.json", "goods.json", "campaign.json"]);
         foreach (var name in names)
         {
             var entry = archive.GetEntry(name) ?? throw new InvalidDataException();
@@ -57,8 +59,20 @@ internal static class Bastion
         }
         using var doc = JsonDocument.Parse(files["scenario.json"]);
         if (doc.RootElement.GetProperty("version").GetString() != version ||
-            doc.RootElement.GetProperty("api").GetInt32() != 1) throw new InvalidDataException();
+            doc.RootElement.GetProperty("api").GetInt32() != 1 ||
+            (version == NetworkVersion && !doc.RootElement.GetProperty("siege").GetBoolean()))
+            throw new InvalidDataException();
         return files;
+    }
+
+    private static JsonElement ReadHeroes(Dictionary<string,byte[]> files)
+    {
+        if (!files.TryGetValue("roster.json", out var data))
+            return JsonSerializer.Deserialize<JsonElement>(files["scenario.json"]).GetProperty("heroes");
+        var roster = JsonSerializer.Deserialize<JsonElement>(data);
+        if (!roster.GetProperty("selectable").EnumerateArray().Select(id => id.GetString()).SequenceEqual(Catalog.Heroes))
+            throw new InvalidDataException("Список героев не совпадает с версией протокола.");
+        return roster.GetProperty("heroes");
     }
 
     private static BitmapImage Image(string file, int width)
@@ -79,7 +93,7 @@ internal static class Bastion
     {
         if (Version == version) return;
         Files = Load(version);
-        Heroes = JsonSerializer.Deserialize<JsonElement>(Files["scenario.json"]).GetProperty("heroes");
+        Heroes = ReadHeroes(Files);
         Arena = Image("arena.png", 960);
         Portraits = Image("heroes.png", 648);
         Version = version;
@@ -96,7 +110,7 @@ public partial class MainWindow
         var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         details.Children.Add(Text("Бастион Зорепада", 22, Gold, true));
         details.Children.Add(Text($"v{version}  ·  Оборона  ·  " +
-            (version == Bastion.NetworkVersion ? "1–4 игрока" : "Архив  ·  1 игрок"), 14, Frost));
+            (version == Bastion.NetworkVersion ? "1–8 игроков" : "Архив  ·  1 игрок"), 14, Frost));
         line.Children.Add(details);
         var play = ButtonFor(line, () => { Bastion.Select(version); BastionPage(); });
         play.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -110,8 +124,9 @@ public partial class MainWindow
         Add(Text("Версия " + Bastion.Version, 16, Frost), 5);
         Add(new Border { Height = 184, BorderBrush = Gold, BorderThickness = new Thickness(1),
             Background = new ImageBrush(Bastion.Arena) { Stretch = Stretch.UniformToFill } }, 15);
-        Add(Text("Защитите ядро от шести волн и одолейте Владыку разлома. У каждого игрока свой герой.", 17, Dim), 12);
-        Add(ButtonFor("Играть одному", () => SoloPicker("knight")), 15);
+        Add(Text(Bastion.Version == Bastion.NetworkVersion ? Catalog.Find("bastion")!.Rules :
+            "Защитите ядро от шести волн и одолейте Владыку разлома.", 17, Dim), 12);
+        Add(ButtonFor("Играть одному", () => SoloPicker(Bastion.Kinds[0])), 15);
         if (Bastion.Version != Bastion.NetworkVersion)
             Add(Text("Архивная версия для одиночной игры. Для сетевой комнаты выберите v" + Bastion.NetworkVersion, 15, Dim), 9);
         else if (configuration != null)
@@ -124,10 +139,15 @@ public partial class MainWindow
         Add(ButtonFor("К библиотеке", ShowLibrary), 16);
     }
 
-    private void HeroPicker(string selected, Action<int> pick)
+    private void HeroPicker(string selected, Action<int> pick, bool solo = false)
     {
+        if (Bastion.Version == Bastion.NetworkVersion)
+        {
+            SiegePicker(selected, pick, solo);
+            return;
+        }
         var cards = new UniformGrid { Rows = 1, Columns = 3 };
-        for (int i = 0; i < Bastion.Kinds.Length; i++)
+        for (int i = 0; i < Bastion.Kinds.Count; i++)
         {
             int index = i;
             string kind = Bastion.Kinds[i], label = Bastion.Name(kind);
@@ -156,11 +176,67 @@ public partial class MainWindow
         Add(Text(Bastion.Detail(selected), 15, Dim), 6);
     }
 
+    private void SiegePicker(string selected, Action<int> pick, bool solo)
+    {
+        const int row = 36;
+        int visible = solo ? 9 : 3;
+        var cards = new UniformGrid { Columns = 2 };
+        var list = new ScrollViewer
+        {
+            Content = cards, Height = visible * row,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Visible
+        };
+        AutomationProperties.SetName(list, "Выбор героя");
+        for (int i = 0; i < Bastion.Kinds.Count; ++i)
+        {
+            int index = i;
+            string kind = Bastion.Kinds[i], label = Bastion.Name(kind);
+            bool active = kind == selected;
+            var line = new DockPanel();
+            var face = new ImageBrush(Bastion.Portraits)
+            {
+                ViewboxUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewbox = new Rect(i % 5 / 5d, i / 5 / 5d, .2, .2),
+                Stretch = Stretch.UniformToFill
+            };
+            line.Children.Add(new Border { Background = face, Width = 27, Height = 27, Margin = new Thickness(0,0,6,0) });
+            var number = Text(active ? "✓" : (i + 1).ToString("00"), 14, active ? Gold : Frost);
+            number.Width = 29;
+            line.Children.Add(number);
+            var title = Text(label.Split(',')[0], 15, active ? Gold : Brushes.WhiteSmoke);
+            title.TextWrapping = TextWrapping.NoWrap;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            line.Children.Add(title);
+            var button = ButtonFor(line, () => { if (!active) pick(index); });
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.MinHeight = button.Height = row - 4;
+            button.Margin = new Thickness(2);
+            button.Padding = new Thickness(8,0,5,0);
+            var hint = Text(label + "\n" + Bastion.Detail(kind), 15, Brushes.Black);
+            hint.MaxWidth = 340;
+            button.ToolTip = hint;
+            AutomationProperties.SetName(button, label + (active ? " (выбран)" : ""));
+            if (active)
+            {
+                button.BorderBrush = Gold;
+                button.Background = Ink("#D3133949");
+                list.Loaded += (_,_) => list.ScrollToVerticalOffset(Math.Max(0, index / 2 - visible / 2) * row);
+            }
+            cards.Children.Add(button);
+        }
+        Add(list, 10);
+        var detail = Text($"{Bastion.Name(selected)}  ·  {Bastion.Detail(selected)}", 15, Dim);
+        Add(new ScrollViewer { Content = detail, MaxHeight = solo ? 110 : 42,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 6);
+    }
+
     private void SoloPicker(string selected)
     {
         Begin("Выберите героя");
-        HeroPicker(selected, i => SoloPicker(Bastion.Kinds[i]));
-        Add(Text("Двигайтесь мышью или WASD. Герой атакует сам. Пробел активирует способность.", 17, Frost), 20);
+        HeroPicker(selected, i => SoloPicker(Bastion.Kinds[i]), solo: true);
+        if (Bastion.Version != Bastion.NetworkVersion)
+            Add(Text("Двигайтесь мышью или WASD. Герой атакует сам. Пробел активирует способность.", 17, Frost), 20);
         Add(ButtonFor("Начать игру", () =>
         {
             var player = new Member(Guid.NewGuid(), string.IsNullOrWhiteSpace(name.Text) ? "Странник" : name.Text.Trim(), true, selected);

@@ -46,12 +46,14 @@ internal sealed class BattleView : WebView2
             string? type = file switch
             {
                 "index.html" => "text/html; charset=utf-8",
-                "style.css" => "text/css",
+                "style.css" or "siege.css" => "text/css",
                 "star.svg" => "image/svg+xml",
                 "main.js" or "ui.js" or "render.js" or "engine.mjs" or "battle.js" or "sound.mjs" or "cues.mjs" => "text/javascript",
+                "siege-ui.mjs" or "campaign.mjs" or "champions.mjs" or "goods.mjs" or "siege-wire.mjs" or
+                "siege-view.mjs" or "director.mjs" or "abilities.mjs" or "forge.mjs" or "siege.mjs" or "portraits.mjs" => "text/javascript",
                 "music.mp3" => "audio/mpeg",
                 "effects.wav" => "audio/wav",
-                "scenario.json" => "application/json",
+                "scenario.json" or "roster.json" or "goods.json" or "campaign.json" => "application/json",
                 "arena.png" or "heroes.png" => "image/png",
                 _ => null
             };

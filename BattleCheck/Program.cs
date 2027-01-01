@@ -17,7 +17,7 @@ internal static class Program
         {
             try
             {
-                await Run(args).WaitAsync(TimeSpan.FromSeconds(110));
+                await Run(args).WaitAsync(TimeSpan.FromSeconds(150));
                 Console.WriteLine("PASS " + args[0]);
                 app.Shutdown(0);
             }
@@ -56,7 +56,7 @@ internal static class Program
             board = (await room.Send(new("poll",0)))!;
         } while (board.Members.Length != 2 || !board.Members[1].Ready);
         board = (await room.Send(new("start",board.Revision)))!;
-        if (board.Phase != "play" || board.Members[1].Hero != "mage") throw new InvalidDataException();
+        if (board.Phase != "play" || board.Members[1].Hero != "Oshd") throw new InvalidDataException();
         Console.WriteLine("Two heroes, room started");
         var view = new BattleView();
         var window = new Window { Width = 960, Height = 540, Content = view, ShowActivated = false,

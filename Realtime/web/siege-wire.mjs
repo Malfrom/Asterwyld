@@ -1,0 +1,53 @@
+// Replicate presentation only. Private simulation state, commands and paths never leave the host.
+import {cues} from './cues.mjs'
+const keys='id name kind x y hp maxHp mana maxMana level xp next points gold lumber score kills raids damage armor move range interval attack respawn moving facing auto room arena formReady form notice noticeAt noticeSeq benched index focus'.split(' ')
+const copy=(src,keys)=>Object.fromEntries(keys.map(k=>[k,src[k]]))
+const finite=(x,max=1e12)=>Number.isFinite(x)&&Math.abs(x)<=max
+const xy=p=>p&&finite(p.x,22000)&&finite(p.y,22000)
+const point=p=>({x:Math.round(p.x),y:Math.round(p.y)})
+const str=(x,n)=>typeof x==='string'&&x.length<=n
+const list=(x,n,fn)=>Array.isArray(x)&&x.length<=n&&x.every(fn)
+const enc=new TextEncoder()
+export function pack(s){
+ const heroes=s.heroes.map(h=>({...copy(h,keys),...point(h),reserveKind:h.reserve?.kind,bag:h.bag.map(o=>o&&copy(o,['id','charges'])),
+  skills:h.skills.map(a=>[a.id,a.rank,Math.ceil(a.cd*10),a.active?1:0,a.required??0,a.cost??0,a.max??1,a.fixed?1:0])}))
+ const state={...copy(s,['time','mode','stage','wave','phase','tier','lanes','deadline','event','notes','completed','open','targets','sceneHero']),
+  core:copy(s.core,['x','y','hp','maxHp','shield']),heroes,
+  drops:s.drops.map(d=>({...point(d),id:d.id,item:typeof d.item==='string'?d.item:d.item.id})),
+  shops:s.shops.map(p=>({...point(p),id:p.id})),fx:s.fx.map(f=>({...f,...point(f),tx:Math.round(f.tx),ty:Math.round(f.ty)})),
+  summons:s.summons.map(point),
+  enemies:s.enemies.map(e=>[e.id,e.kind,Math.round(e.x),Math.round(e.y),Math.ceil(e.hp),Math.ceil(e.maxHp),
+    (e.boss?1:0)+(e.structure?2:0)+(e.stun>0?4:e.slow>0?8:0)+(e.final?16:0)+(e.immortal?32:0),e.room,e.slot||0])}
+ const size=()=>enc.encode(JSON.stringify({type:'state',state})).length
+ if(size()>62000){
+  const rank=e=>e[6]&3?-1:Math.min(...heroes.map(h=>(h.x-e[2])**2+(h.y-e[3])**2))
+  state.enemies.sort((a,b)=>rank(a)-rank(b))
+  state.total=state.enemies.length
+  while(size()>62000&&state.enemies.length)state.enemies.length=Math.floor(state.enemies.length*.83)
+ }
+ if(size()>65000)throw new RangeError('Превышен размер кадра')
+ return state
+}
+export function unpack(s,players,map,roster,goods){
+ if(!s||!['fight','won','lost'].includes(s.phase)||!str(s.stage,32)||!Object.hasOwn(map.objective,s.stage)||
+   !str(s.mode,32)||!Object.hasOwn(map.director.modes,s.mode)||!finite(s.time)||!finite(s.deadline)||
+   ![s.wave,s.tier,s.lanes].every(x=>finite(x))||!xy(s.core)||![s.core.hp,s.core.maxHp,s.core.shield].every(x=>finite(x))||
+   !list(s.targets,16,xy)||!list(s.summons,96,xy)||!list(s.open,64,Number.isInteger)||!list(s.completed,8,Number.isInteger)||
+   !list(s.shops,100,p=>xy(p)&&str(p.id,12)&&Object.hasOwn(goods.shops,p.id))||
+   !list(s.drops,75,d=>xy(d)&&Number.isInteger(d.id)&&str(d.item,16))||
+   !list(s.notes,5,n=>n&&str(n.text,300)&&finite(n.at))||
+   !list(s.fx,34,f=>xy(f)&&finite(f.tx)&&finite(f.ty)&&finite(f.at)&&Number.isSafeInteger(f.seq)&&str(f.key,18)&&Object.hasOwn(cues,f.key))||
+   (s.event&&(!str(s.event.kind,24)||!finite(s.event.end))))return null
+ const ids=new Set()
+ if(!list(s.heroes,8,h=>{
+  if(!xy(h)||!str(h.kind,12)||!Object.hasOwn(roster.heroes,h.kind)||!str(h.name,32)||!players.some(p=>p.id===h.id)||ids.has(h.id))return false
+  ids.add(h.id)
+  return ['hp','maxHp','mana','maxMana','xp','next','level','score','kills','gold','lumber','points','respawn','damage','armor','move','range','interval','index','raids'].every(k=>finite(h[k]))&&
+    (!h.notice||str(h.notice,512))&&(!h.reserveKind||str(h.reserveKind,12)&&Object.hasOwn(roster.heroes,h.reserveKind))&&
+    list(h.bag,6,o=>!o||(str(o.id,12)&&Object.hasOwn(goods.items,o.id)&&(o.charges==null||finite(o.charges))))&&
+    list(h.skills,32,a=>Array.isArray(a)&&a.length===8&&str(a[0],12)&&Object.hasOwn(roster.skills,a[0])&&a.slice(1).every(n=>finite(n)))
+ })||ids.size!==players.length)return null
+ if(!list(s.enemies,2000,a=>Array.isArray(a)&&a.length===9&&str(a[1],12)&&a.every((v,i)=>i===1||finite(v))&&a[5]>0))return null
+ return {...s,heroes:s.heroes.map(h=>({...h,skills:h.skills.map(([id,rank,cd,active,required,cost,max,fixed])=>({id,rank,cd:cd/10,active,required,cost,max,fixed,passive:roster.skills[id].passive}))})),
+ enemies:s.enemies.map(([id,kind,x,y,hp,maxHp,b,room,slot])=>({id,kind,x,y,hp,maxHp,boss:b&1,structure:b&2,stun:b&4,slow:b&8,final:b&16,immortal:b&32,room,slot}))}
+}

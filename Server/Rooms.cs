@@ -135,7 +135,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
         public Guid Id { get; } = Guid.NewGuid();
         public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         public string Name { get; } = name;
-        public string Hero { get; set; } = "knight";
+        public string Hero { get; set; } = Catalog.DefaultHero;
         public bool Ready { get; set; }
         public DateTimeOffset Seen { get; set; } = seen;
     }
@@ -192,13 +192,9 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
                     Reset("Игра выбрана. Подтвердите готовность.");
                     break;
                 case "hero" when Phase == "lobby" && Selected.Id == "bastion":
-                    var hero = command.Value switch
-                    {
-                        0 => "knight",
-                        1 => "ranger",
-                        2 => "mage",
-                        _ => throw new RuleError("Выберите героя из списка.")
-                    };
+                    if (command.Value < 0 || command.Value >= Catalog.Heroes.Count)
+                        throw new RuleError("Выберите героя из списка.");
+                    var hero = Catalog.Heroes[command.Value];
                     if (player.Hero != hero)
                     {
                         player.Hero = hero;

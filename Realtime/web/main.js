@@ -4,6 +4,21 @@ import {drawUnits} from './render.js'
 import {$, icon, element, toast, volume} from './ui.js'
 import {guestCommand, validState, interpolate} from './battle.js'
 
+const scenario=await (await fetch('scenario.json')).json()
+if(scenario.siege) {
+  try { await (await import('./siege-ui.mjs')).start(scenario) }
+  catch(error) {
+    console.error(error)
+    const back=document.createElement('button')
+    back.textContent='Вернуться'
+    back.onclick=()=>{
+      if(window.chrome?.webview)window.chrome.webview.postMessage({type:'exit'})
+      else location.reload()
+    }
+    document.body.textContent='Ошибка загрузки осады · '+String(error.message).slice(0,200)
+    document.body.append(back)
+  }
+} else {
 const bridge=location.origin==='https://game.asterwyld.invalid' && window.chrome?.webview
 const nav=document.querySelector('nav')
 let closed=false
@@ -28,7 +43,7 @@ function failure(message) {
 }
 let map, engine
 try {
-  map=await (await fetch('scenario.json')).json()
+  map=scenario
   engine=createEngine(map)
 } catch (error) {
   failure('Не удалось загрузить карту. Проверьте файлы игры.')
@@ -469,4 +484,5 @@ if (bridge) attachBattle()
 else {
   $('waiting').hidden=true
   $('home').hidden=nav.hidden=false
+}
 }

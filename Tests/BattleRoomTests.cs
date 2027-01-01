@@ -27,23 +27,24 @@ internal static class BattleRoomTests
         Reject<RuleError>(() => direct.Execute(local.Token, new("hero", local.Board.Revision)), "no heroes in pairs");
 
         var rooms = new Rooms(TimeProvider.System, allowBastion: true);
-        Reject<RuleError>(() => rooms.Enter(entry with { Protocol = 2 }), "previous protocol requires update");
+        Reject<RuleError>(() => rooms.Enter(entry with { Protocol = 3 }), "previous protocol requires update");
         var host = rooms.Enter(entry);
         var board = host.Board;
         Welcome Join(string name) => rooms.Enter(new(name, board.Code, "", Catalog.Protocol));
         Board Send(Welcome who, string action, int value = 0, string? game = null) =>
             board = rooms.Execute(who.Token, new(action, board.Revision, value, game))!;
 
-        Check(Send(host, "start").Phase == "play" && board.Members.Single().Hero == "knight", "solo knight");
+        Check(Send(host, "start").Phase == "play" && board.Members.Single().Hero == "Hpal", "solo default hero");
         Reject<RuleError>(() => Join("Друг"), "no joining a running battle");
         Send(host, "back");
         var guest = Join("Друг");
         board = guest.Board;
         Send(host, "hero", 2);
         Send(guest, "ready");
-        Reject<RuleError>(() => Send(guest, "hero", 3), "unknown hero rejected");
+        Reject<RuleError>(() => Send(guest, "hero", 25), "unknown hero rejected");
+        Reject<RuleError>(() => Send(guest, "hero", -1), "negative hero index rejected");
         Send(guest, "hero", 1);
-        Check(board.Members[0].Hero == "mage" && board.Members[1] is { Hero: "ranger", Ready: false },
+        Check(board.Members[0].Hero == "Oshd" && board.Members[1] is { Hero: "Obla", Ready: false },
             "hero choice belongs to the sender and cancels readiness");
         Reject<RuleError>(() => Send(host, "start"), "ready required after hero change");
         Send(guest, "ready");
@@ -74,12 +75,29 @@ internal static class BattleRoomTests
         Check(board.Revision > revision, "replay has a distinct revision");
         rooms.Execute(guest.Token, new("leave", 0));
         Check(Send(host, "poll").Phase == "lobby" && board.Members.Length == 1, "departure stops battle");
-        for (int i = 1; i < 4; ++i) board = Join("Игрок" + i).Board;
-        Reject<RuleError>(() => Join("Пятый"), "Bastion capacity is four");
+        var guests = new List<Welcome>();
+        for (int i = 1; i < 8; ++i)
+        {
+            guests.Add(Join("Игрок" + i));
+            board = guests[^1].Board;
+        }
+        Reject<RuleError>(() => Join("Девятый"), "Bastion rejects the ninth player");
         Send(host, "choose", game: "pairs");
-        board = Join("Пятый").Board;
-        Reject<RuleError>(() => Send(host, "choose", game: "bastion"), "five players cannot switch to Bastion");
-        Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board with { Game = "bastion" },
-            board.Members[1].Id, board.Code, allowBastion: true), "oversized battle board rejected");
+        Send(host, "choose", game: "bastion");
+        Check(Catalog.Heroes.Distinct().Count() == 25 && Catalog.Heroes[^1] == "N00W", "25 distinct heroes");
+        for (int i = 0; i < 25; ++i)
+        {
+            Send(guests[^1], "hero", i);
+            if (board.Members[^1].Hero != Catalog.Heroes[i]) throw new Exception("hero order");
+            GuestConnection.ValidateBoard(board, guests[^1].Id, board.Code, allowBastion: true);
+        }
+        foreach (var member in guests) Send(member, "ready");
+        Send(host, "start");
+        Check(board.Phase == "play" && board.Members.Length == 8 && board.Members[^1].Hero == "N00W",
+            "eight ready players can switch to Bastion, choose all heroes and start");
+        Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board with
+        {
+            Members = [.. board.Members, new Member(Guid.NewGuid(), "Лишний", false)]
+        }, guests[^1].Id, board.Code, allowBastion: true), "oversized battle board rejected");
     }
 }

@@ -106,13 +106,13 @@ public partial class MainWindow
         {
             Board? next;
             try { next = await Send(new Command(action, before.Revision, value, game, game == "adventure" ? customMap : null)); }
-            catch (RuleError e) when (e.Status == 409 && action == "ready" && session == generation)
+            catch (RuleError e) when (e.Status == 409 && (action is "ready" or "hero") && session == generation)
             {
                 next = await Send(new Command("poll", 0));
                 if (session != generation) return;
                 if (next!.Phase == "lobby" && next.Game == before.Game &&
                     next.Members.Single(p => p.Id == me).Ready == before.Members.Single(p => p.Id == me).Ready)
-                    next = await Send(new Command("ready", next.Revision));
+                    next = await Send(new Command(action, next.Revision, value));
             }
             if (session == generation) Apply(next!);
         }

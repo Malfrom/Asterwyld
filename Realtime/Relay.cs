@@ -1,13 +1,31 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 
 internal sealed class Relay
 {
     const int MaxFrame = 128 * 1024;
+    const int MaxState = 64 * 1024, MaxInput = 512, Capacity = 8;
     const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 32, AllowDuplicateProperties = false };
+    static readonly HashSet<string> Kinds = ReadKinds();
+
+    static HashSet<string> ReadKinds()
+    {
+        using var stream = typeof(Relay).Assembly.GetManifestResourceStream("web/roster.json");
+        if (stream == null) return ["knight", "ranger", "mage"];
+        using var roster = JsonDocument.Parse(stream, JsonOptions);
+        var kinds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in roster.RootElement.GetProperty("selectable").EnumerateArray())
+        {
+            if (value.GetString() is not { Length: 4 } kind || !kinds.Add(kind))
+                throw new InvalidDataException("Некорректный список героев.");
+        }
+        return kinds;
+    }
+
     readonly Dictionary<string, Room> rooms = new();
     readonly Lock gate = new();
 
@@ -36,7 +54,8 @@ internal sealed class Relay
         public readonly string Id = Guid.NewGuid().ToString("N");
         public string Name = "", Kind = "";
         public Room? Room;
-        public readonly Channel<byte[]> Outgoing = Channel.CreateBounded<byte[]>(24);
+        // The host can receive a burst of simultaneous commands from all seven guests.
+        public readonly Channel<byte[]> Outgoing = Channel.CreateBounded<byte[]>(Capacity * 12);
 
         // A slow connection must not block other players or grow the send queue without bound.
         public void Queue(byte[] frame)
@@ -109,7 +128,7 @@ internal sealed class Relay
                 {
                     if (peer.Outgoing.Reader.Completion.IsCompleted) return;
                     if (used > 4096 && peer.Room?.Host != peer) throw new JsonException();
-                    if (!Handle(peer, doc.RootElement)) return;
+                    if (!Handle(peer, doc.RootElement, used)) return;
                     if (peer.Room != null) deadline.CancelAfter(Timeout.Infinite);
                 }
             }
@@ -123,10 +142,10 @@ internal sealed class Relay
     static string? Text(JsonElement obj, string key) =>
         obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    static bool IsKind(string? kind) => kind is "knight" or "ranger" or "mage";
+    static bool IsKind(string? kind) => kind != null && Kinds.Contains(kind);
 
     // All membership mutations and broadcasts run under gate, without network awaits.
-    bool Handle(Peer peer, JsonElement msg)
+    bool Handle(Peer peer, JsonElement msg, int bytes)
     {
         if (msg.ValueKind != JsonValueKind.Object) throw new JsonException();
         var type = Text(msg, "type");
@@ -148,12 +167,16 @@ internal sealed class Relay
                 room.Started = true;
                 room.Broadcast(Json(new { type = "start" }));
                 break;
-            case "state" when room.Started && room.Host == peer &&
+            case "state" when room.Started && room.Host == peer && bytes <= MaxState &&
                 msg.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.Object:
-                room.Broadcast(Json(new { type = "state", state }), peer);
+                // Preserve validated UTF-8 data without expanding Cyrillic to six-byte escape sequences.
+                var frame = Encoding.UTF8.GetBytes("{\"type\":\"state\",\"state\":" + state.GetRawText() + "}");
+                if (frame.Length <= MaxState) room.Broadcast(frame, peer);
+                else peer.Error("Снимок боя слишком большой.");
                 break;
-            case "input" when room.Started && room.Host != peer &&
-                msg.TryGetProperty("input", out var input) && input.ValueKind == JsonValueKind.Object:
+            case "input" when room.Started && room.Host != peer && bytes <= MaxInput &&
+                msg.TryGetProperty("input", out var input) && input.ValueKind == JsonValueKind.Object &&
+                Text(input, "type") is { Length: > 0 and <= 32 }:
                 room.Host.Queue(Json(new { type = "input", id = peer.Id, input }));
                 break;
             default:
@@ -197,7 +220,7 @@ internal sealed class Relay
             }
             room = found;
             if (room.Started) { peer.Error("Игра уже началась."); return; }
-            if (room.Players.Count >= 4) { peer.Error("В комнате уже четыре игрока."); return; }
+            if (room.Players.Count >= Capacity) { peer.Error("В комнате уже восемь игроков."); return; }
         }
 
         peer.Name = name;

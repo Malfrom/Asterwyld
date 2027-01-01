@@ -13,13 +13,14 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <AssemblyName Condition="'$(GameName)' != ''">$(GameName)</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="web/**/*" Exclude="web/**/.*;web/**/.*/**" WithCulture="false">
       <LogicalName>web/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
     <EmbeddedResource Include="$(MapDir)/music.mp3" Condition="Exists('$(MapDir)/music.mp3')" LogicalName="web/music.mp3" />
+    <EmbeddedResource Include="$(MapDir)/campaign.json;$(MapDir)/goods.json;$(MapDir)/roster.json" Condition="Exists('$(MapDir)/campaign.json')" LogicalName="web/%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(MapDir)/scenario.json;$(MapDir)/arena.png;$(MapDir)/heroes.png">
       <LogicalName>web/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

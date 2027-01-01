@@ -47,6 +47,20 @@ internal static class MapLibraryTests
                     using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
                     Check(document.RootElement.GetProperty("version").GetString() == revision.Version &&
                         document.RootElement.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
+                    if (project.Id == "StarfallBastion" && revision.Version == "0.3.0")
+                    {
+                        using var roster = System.Text.Json.JsonDocument.Parse(archive.GetEntry("roster.json")!.Open());
+                        var heroes = roster.RootElement.GetProperty("heroes");
+                        Check(document.RootElement.GetProperty("siege").GetBoolean() &&
+                            archive.GetEntry("goods.json") != null && archive.GetEntry("campaign.json") != null &&
+                            roster.RootElement.GetProperty("selectable").EnumerateArray().Select(v => v.GetString()).SequenceEqual(Catalog.Heroes) &&
+                            Catalog.Heroes.All(kind => heroes.GetProperty(kind).GetProperty("name").GetString()?.Length > 0 &&
+                                heroes.GetProperty(kind).GetProperty("description").GetString()?.Length > 0),
+                            "siege map matches network roster and picker");
+                    }
+                    if (project.Id == "StarfallBastion" && revision.Version is "0.1.0" or "0.2.0")
+                        Check(new[] { "knight", "ranger", "mage" }.All(kind =>
+                            document.RootElement.GetProperty("heroes").TryGetProperty(kind, out _)), "archived heroes");
                 }
                 payload[0] ^= 1;
                 try { revision.Verify(payload); throw new Exception("accepted tampered map"); }

@@ -326,16 +326,29 @@ public partial class MainWindow : Window
                 HeroPicker(pick, i => Act("hero", i));
             }
             else Add(Text(game.Rules, 16, Dim), 8);
-            Add(Text($"Игроки  {s.Members.Length} / {game.Maximum}", 16, Gold), 13);
+            bool siege = s.Game == "bastion";
+            Add(Text($"Игроки  {s.Members.Length} / {game.Maximum}", 16, Gold), siege ? 7 : 13);
             foreach (var p in s.Members)
             {
                 var row = new DockPanel();
-                var tag = Text(p == s.Members[0] ? "Ведущий" : p.Ready ? "Готов" : "Ожидание", 16, p.Ready ? Frost : Dim);
+                var tag = Text(p == s.Members[0] ? "Ведущий" : p.Ready ? "Готов" : "Ожидание", siege ? 15 : 16, p.Ready ? Frost : Dim);
                 DockPanel.SetDock(tag, Dock.Right);
                 row.Children.Add(tag);
-                var hero = s.Game == "bastion" ? "  ·  " + Bastion.Name(p.Hero) : "";
-                row.Children.Add(Text(p.Name + (p.Id == me ? "  (вы)" : "") + hero, 17));
-                Add(row, 3);
+                var name = p.Name + (p.Id == me ? "  (вы)" : "");
+                if (siege)
+                {
+                    var hero = Bastion.Name(p.Hero);
+                    row.ToolTip = $"{name}  ·  {hero}";
+                    foreach (var label in new[] { Text(name, 15, p.Id == me ? Frost : null), Text(hero, 15, Dim) })
+                    {
+                        label.Width = 190;
+                        label.TextWrapping = TextWrapping.NoWrap;
+                        label.TextTrimming = TextTrimming.CharacterEllipsis;
+                        row.Children.Add(label);
+                    }
+                }
+                else row.Children.Add(Text(name, 17));
+                Add(row, siege ? 0 : 3);
             }
             if (Hosting)
             {
