@@ -101,8 +101,8 @@ public sealed class GuestConnection : IDisposable
         if (board == null || board.Code != code || board.Revision < 1 || Catalog.Find(board.Game) == null ||
             board.Members is not { Length: >= 2 and <= Catalog.Limit } || !ValidMessage(board.Message) ||
             board.Turn < 0 || board.Turn >= board.Members.Length || board.Cards is not { Length: 12 } ||
-            board.Cards.Any(i => i is < 0 or > 6) || board.Remaining is < 0 or > 999 ||
-            board.Phase is not ("lobby" or "play" or "end" or "reveal"))
+            board.Cards.Any(i => i != 0) || board.Remaining is < 0 or > 999 ||
+            board.Phase is not ("lobby" or "play" or "end"))
             throw new InvalidDataException();
 
         var ids = new HashSet<Guid>();

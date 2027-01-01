@@ -7,13 +7,13 @@ public static class Soundtrack
     public static Theme For(Board? board)
     {
         if (board == null || board.Phase == "lobby") return Theme.Menu;
-        if (board.Game != "adventure") return board.Game is "stones" or "pairs" ? Theme.Meadow : Theme.Silent;
-        if (board.Map?.Track != null) return board.Map.AudioData == null ? Theme.Silent : Theme.Custom;
-        return board.Map?.Music switch
+        if (board.Game != "adventure" || board.Map == null) return Theme.Silent;
+        if (board.Map.Track != null) return board.Map.AudioData == null ? Theme.Silent : Theme.Custom;
+        return board.Map.Music switch
         {
             "none" => Theme.Silent,
             "ice-pass" => Theme.IcePass,
-            null when board.Map?.Title == "Ледяной перевал" => Theme.IcePass,
+            null when board.Map.Title == "Ледяной перевал" => Theme.IcePass,
             _ => Theme.Meadow
         };
     }

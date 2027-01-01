@@ -12,8 +12,6 @@ public static class Catalog
     public const int Limit = 8;
     public const int Protocol = 2;
     public static readonly Game[] Games = [
-        new("pairs", "Парные руны", 1, "По очереди открывайте по две руны. Найдите все шесть пар вместе за 15 ходов."),
-        new("stones", "Последний камень", 2, "В круге 21 камень. Берите по 1, 2 или 3 за ход. Кто заберёт последний, победит."),
         new("adventure", "Карта игроков", 1, "Соберите кристаллы и доберитесь до выхода за отведённые ходы.")
     ];
     public static Game? Find(string? id) => Games.FirstOrDefault(g => g.Id == id);

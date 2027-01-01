@@ -18,7 +18,7 @@ public partial class MainWindow : Window
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), app, "name.txt");
     private readonly string profile = ProfilePath("Asterwyld");
     private AdventureMap? customMap;
-    private Game chosen = Catalog.Games[0];
+    private const string MapGame = "adventure";
     private DirectHost? host;
     private GuestConnection? guest;
     private Board? state;
@@ -31,7 +31,6 @@ public partial class MainWindow : Window
     private Brush Frost => (Brush)FindResource("Frost");
     private Brush Dim => (Brush)FindResource("Dim");
     private static Brush Ink(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
-    private static readonly string[] Runes = ["◇","☀","☾","♞","⚓","♜","✦"];
 
     public MainWindow()
     {
@@ -99,47 +98,20 @@ public partial class MainWindow : Window
         Begin();
         Add(Text("Имя игрока", 16, Dim));
         Add(name, 6);
-        Add(Text("Выберите игру", 16, Dim), 22);
-        foreach (var game in Catalog.Games.Where(g => g.Id != "adventure"))
-        {
-            bool active = chosen == game;
-            var row = new DockPanel();
-            var icon = Text(game.Id == "pairs" ? "✧" : "♜", 34, active ? Frost : Dim);
-            icon.FontFamily = new FontFamily("Segoe UI Symbol");
-            icon.Width = 55;
-            row.Children.Add(icon);
-            var mark = Text(active ? "◉" : "○", 23, active ? Frost : Dim);
-            DockPanel.SetDock(mark, Dock.Right);
-            row.Children.Add(mark);
-            var details = new StackPanel();
-            details.Children.Add(Text(game.Title, 20, null, true));
-            details.Children.Add(Text($"{game.Minimum}–8 игроков  ·  " + (game.Id == "pairs" ? "Вместе" : "Каждый за себя"), 14, Dim));
-            row.Children.Add(details);
-            var option = ButtonFor(row, () => { chosen = game; Home(); });
-            option.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            if (active) { option.BorderBrush = Frost; option.Background = Ink("#D3133949"); }
-            Add(option);
-        }
-        var files = new DockPanel();
-        var import = ButtonFor("+  Добавить", LoadAdventure);
-        import.ToolTip = "Добавить карту из файла";
-        import.Margin = new Thickness(9,7,0,0);
-        DockPanel.SetDock(import, Dock.Right);
-        files.Children.Add(import);
+        ShowMaps(inLobby: false);
+        var files = new UniformGrid { Columns = 2 };
         var find = ButtonFor("Найти карту", GitMaps);
         find.ToolTip = "Поиск и загрузка карт с GitHub";
-        find.Margin = new Thickness(9,7,0,0);
-        DockPanel.SetDock(find, Dock.Right);
+        find.Margin = new Thickness(0,0,5,0);
         files.Children.Add(find);
-        var file = ButtonFor("Мои карты", ShowLibrary);
-        if (chosen.Id == "adventure") { file.BorderBrush = Frost; file.Background = Ink("#D3133949"); }
-        files.Children.Add(file);
-        Add(files);
-        if (chosen.Id == "adventure" && customMap != null)
-            Add(new TextBlock { Text = MapLabel(customMap), TextTrimming = TextTrimming.CharacterEllipsis,
-                FontSize = 17, Foreground = Frost, ToolTip = MapLabel(customMap) + "  ·  " + selectedMapId?[..8] }, 7);
-        Add(Text(chosen.Rules, 16, Dim), 8);
-        Add(ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true), 11);
+        var import = ButtonFor("+  Добавить", LoadAdventure);
+        import.ToolTip = "Добавить карту из файла";
+        import.Margin = new Thickness(5,0,0,0);
+        files.Children.Add(import);
+        Add(files, 12);
+        var create = ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true);
+        create.IsEnabled = customMap != null;
+        Add(create, 16);
         Add(ButtonFor("Войти по приглашению", JoinPage), 10);
     }
 
@@ -173,7 +145,7 @@ public partial class MainWindow : Window
         try
         {
             Welcome welcome;
-            var map = chosen.Id == "adventure" ? customMap : null;
+            var map = invitation == null ? customMap ?? throw new RuleError("Выберите карту для игры.") : null;
             transfer = new MapTransfer(GuestMusic);
             if (internet || (invitation != null && !invitation.Trim().StartsWith("RH1/", StringComparison.Ordinal)))
             {
@@ -188,7 +160,7 @@ public partial class MainWindow : Window
                 await runtime.Login(name.Text).WaitAsync(TimeSpan.FromSeconds(35));
                 Notice.Text = "Открываем комнату EOS…";
                 online = new OnlineRoom(runtime);
-                welcome = await online.Open(name.Text.Trim(), chosen.Id, map, invitation);
+                welcome = await online.Open(name.Text.Trim(), MapGame, map, invitation);
 #else
                 throw new RuleError("Сборка поддерживает только прямые подключения.");
 #endif
@@ -196,7 +168,7 @@ public partial class MainWindow : Window
             else if (invitation == null)
             {
                 address = LocalAddresses().FirstOrDefault() ?? IPAddress.Loopback;
-                host = new DirectHost(name.Text, chosen.Id, map: map);
+                host = new DirectHost(name.Text, MapGame, map: map);
                 await host.StartAsync();
                 welcome = host.Owner;
             }
@@ -299,10 +271,8 @@ public partial class MainWindow : Window
                 Add(row, 4);
                 if (online == null) Add(Text(IPAddress.IsLoopback(address) ? "Только этот ПК. Для друзей выберите «Адрес»." :
                     $"В приглашении виден IP  {address}", 15, Dim), 5);
-                var games = Catalog.Games.Where(g => g.Id != "adventure" || customMap != null).ToArray();
-                var other = games[(Array.IndexOf(games, game) + 1) % games.Length];
-                Add(ButtonFor(Text((s.Map == null ? game.Title : MapLabel(s.Map)) + "    ⇄    Сменить", 17),
-                    () => Act("choose", game: other.Id)), 9);
+                var change = ButtonFor(Text(MapLabel(s.Map!) + "    ⇄    Сменить", 17), ChangeRoomMap);
+                Add(change, 9);
             }
             else if (s.Map is { } level)
                 Add(ButtonFor(Text(MapLabel(level) + "   ·   Сохранить в мои карты", 17), () => KeepMap(level)), 9);
@@ -336,53 +306,9 @@ public partial class MainWindow : Window
             Add(Text(game.Rules, 17, Dim), 14);
             var active = s.Members[s.Turn];
             bool mine = s.Phase == "play" && active.Id == me;
-            Add(Text(s.Phase == "end" ? s.Message : s.Phase == "reveal" ? "Сравниваем руны…" :
-                mine ? "Ваш ход" : "Ходит " + active.Name, 23, Frost), 18);
-            if (game.Id == "adventure")
-            {
-                DrawAdventure(s, mine);
-                if (s.Phase == "play") Notice.Text = s.Message;
-            }
-            else if (game.Id == "pairs")
-            {
-                Add(Text("Осталось ходов  " + s.Remaining, 17, Dim), 7);
-                var cells = new UniformGrid { Columns = 4, Rows = 3, Height = 260 };
-                for (int i = 0; i < s.Cards.Length; i++)
-                {
-                    int index = i;
-                    var glyph = Text(Runes[s.Cards[i]], 36, s.Cards[i] > 0 ? Gold : Dim);
-                    glyph.FontFamily = new FontFamily("Segoe UI Symbol");
-                    var cell = ButtonFor(glyph, () => Act("move", index));
-                    cell.Margin = new Thickness(4);
-                    cell.IsHitTestVisible = cell.Focusable = mine && s.Cards[i] == 0;
-                    cell.IsEnabled = mine || s.Cards[i] != 0;
-                    if (s.Cards[i] != 0) cell.Background = Ink("#14616E");
-                    cells.Children.Add(cell);
-                }
-                Add(cells, 12);
-            }
-            else
-            {
-                Add(Text("Камней в круге  " + s.Remaining, 19, Gold), 20);
-                var gems = new UniformGrid { Columns = 7, Rows = 3, Height = 144 };
-                for (int i = 0; i < 21; i++)
-                {
-                    var gem = Text(i < s.Remaining ? "◆" : "◇", 32, i < s.Remaining ? Frost : Ink("#556275"));
-                    gem.HorizontalAlignment = HorizontalAlignment.Center;
-                    gems.Children.Add(gem);
-                }
-                Add(gems, 12);
-                var moves = new UniformGrid { Columns = 3 };
-                foreach (var n in new[] { 1, 2, 3 })
-                {
-                    var b = ButtonFor($"Взять {n}", () => Act("move", n), true);
-                    b.IsEnabled = mine && n <= s.Remaining;
-                    b.Margin = new Thickness(4);
-                    moves.Children.Add(b);
-                }
-                Add(moves, 10);
-                if (s.Phase != "end") Add(Text(s.Message, 16, Dim), 6);
-            }
+            Add(Text(s.Phase == "end" ? s.Message : mine ? "Ваш ход" : "Ходит " + active.Name, 23, Frost), 18);
+            DrawAdventure(s, mine);
+            if (s.Phase == "play") Notice.Text = s.Message;
             if (Hosting) Add(ButtonFor("Вернуться в лобби", () => Act("back")), 20);
         }
         Add(ButtonFor(Hosting ? "Закрыть комнату" : "Выйти из комнаты", () => _ = Leave()), 10);

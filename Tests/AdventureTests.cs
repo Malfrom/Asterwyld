@@ -36,8 +36,7 @@ internal static class AdventureTests
             "original Ice Pass music");
         Check(Soundtrack.For(playing with {Map=level}) == Theme.Meadow &&
             Soundtrack.For(playing with {Map=level with { Music="none" }}) == Theme.Silent, "map music fallback and opt out");
-        Check(Soundtrack.For(playing with {Game="pairs",Phase="reveal",Map=null}) == Theme.Meadow &&
-              Soundtrack.For(playing with {Game="stones",Map=null}) == Theme.Meadow, "no menu track in built-in games");
+        Check(Soundtrack.For(playing with { Map = null }) == Theme.Silent, "no map music before download");
         Check(level.StartIndex() == 4 && level.Title == "Шахта", "read UTF-8 map");
         Check(level.Version == null && !System.Text.Encoding.UTF8.GetString(MapTransfer.Encode(level)).Contains("version"),
             "legacy content and hashes preserved");
@@ -116,8 +115,25 @@ internal static class AdventureTests
         Send(host, "move", 5);
         Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("закончились"), "trap loss clamps at zero");
         Send(host, "back");
-        Send(host, "choose", game: "pairs");
-        Check(board.Map == null && board.Position == 0 && board.Cleared == "", "switching to basic game removes map");
-        Reject<InvalidDataException>(() => AdventureMap.ValidateBoard(board with { Remaining = 22 }), "basic remaining limit");
+        Send(guest, "ready");
+        Check(Catalog.Games is [{ Id: "adventure" }], "only maps in catalog");
+        foreach (var removed in new[] { "pairs", "stones" })
+        {
+            Check(Catalog.Find(removed) == null, $"no catalog entry for {removed}");
+            Reject<RuleError>(() => rooms.Enter(new("Ведущий", null, removed, Catalog.Protocol)), $"cannot create {removed}");
+            Reject<RuleError>(() => Send(host, "choose", game: removed), $"cannot select {removed}");
+            Reject<RuleError>(() => Send(host, "choose", game: removed, map: level), $"cannot select {removed} with valid map");
+            Reject<InvalidDataException>(() => AdventureMap.ValidateBoard(board with { Game = removed, Map = null }), $"invalid {removed} board");
+            Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board with { Game = removed }, guest.Id, code), $"invalid {removed} preview");
+        }
+        Reject<RuleError>(() => Send(host, "choose", game: "adventure"), "cannot deselect map");
+        Send(host, "poll");
+        Check(board.Map?.Moves == 2 && board.Members[1].Ready, "rejected changes keep map and readiness");
+        Check(board.Cards.SequenceEqual(new int[12]), "protocol 2 empty cards");
+        Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board with { Cards = [] }, guest.Id, code), "missing compatibility data");
+        board.Cards[0] = 1;
+        Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board, guest.Id, code), "nonzero compatibility data");
+        Send(host, "start");
+        Check(board.Remaining == 2, "independent snapshots");
     }
 }

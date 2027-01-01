@@ -34,13 +34,7 @@ public sealed class MapTransfer(Func<AdventureMap,Task<byte[]>>? loadTrack = nul
 
     public async Task<Board> Resolve(Board board, Func<MapOffer,bool> confirm, Func<Command, Task<Board?>> send)
     {
-        if (board.Map != null) throw new InvalidDataException();
-        if (board.Game != "adventure")
-        {
-            if (board.Offer != null) throw new InvalidDataException();
-            AdventureMap.ValidateBoard(board);
-            return board;
-        }
+        if (board.Map != null || board.Game != "adventure") throw new InvalidDataException();
         await access.WaitAsync();
         try
         {

@@ -46,7 +46,7 @@ public partial class MainWindow
         var list = new StackPanel();
         var pane = new ScrollViewer { Content = list, Height = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Add(pane, 12);
-        Add(ButtonFor("К библиотеке", ShowLibrary), 16);
+        Add(ButtonFor("Назад", Home), 16);
 
         string? commit = null;
         MapProject[] maps = [];

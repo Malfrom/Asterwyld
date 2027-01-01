@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Asterwyld;
 
-public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
+public sealed class Rooms(TimeProvider clock)
 {
     private readonly Dictionary<string, Room> rooms = new();
     private readonly Dictionary<string, (Room Room, Player Player)> sessions = new();
@@ -22,12 +22,11 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             if (entry.Code is null)
             {
                 if (rooms.Count >= 1000) throw new RuleError("Сервер заполнен.");
-                if (Catalog.Find(entry.Game) is null) throw new RuleError("Выберите игру из списка.");
                 var map = PrepareMap(entry.Game, entry.Map);
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, entry.Game, deckRandom ?? Random.Shared, map);
+                rooms[code] = room = new Room(code, map);
             }
             else
             {
@@ -48,13 +47,9 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         }
     }
 
-    private static AdventureMap? PrepareMap(string game, AdventureMap? map)
+    private static AdventureMap PrepareMap(string? game, AdventureMap? map)
     {
-        if (game != "adventure")
-        {
-            if (map != null) throw new RuleError("Для этой игры карта не нужна.");
-            return null;
-        }
+        if (Catalog.Find(game) == null) throw new RuleError("Этот режим недоступен. Выберите карту.");
         if (map == null) throw new RuleError("Выберите карту для игры.");
         map.Validate();
         return map with { Rows = [.. map.Rows] };
@@ -67,7 +62,6 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             if (!sessions.TryGetValue(token, out var session)) throw new RuleError("Вы вышли из комнаты. Введите код заново.", 401);
             var (room, player) = session;
             var now = clock.GetUtcNow();
-            room.Tick(now);
             if (Expired(room, player, now))
             {
                 Remove(room, player);
@@ -75,7 +69,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             }
             player.Seen = now;
             if (command.Map != null && command.Action != "choose")
-                throw new RuleError("Карту можно менять только при выборе игры.");
+                throw new RuleError("Карту можно менять только в лобби.");
             if (command.Action == "leave")
             {
                 Remove(room, player);
@@ -100,10 +94,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         {
             var now = clock.GetUtcNow();
             foreach (var (room, player) in sessions.Values.Where(s => Expired(s.Room, s.Player, now)).ToArray())
-            {
-                room.Tick(now);
                 Remove(room, player);
-            }
         }
     }
 
@@ -129,27 +120,23 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         public DateTimeOffset Seen { get; set; } = seen;
     }
 
-    private sealed class Room(string code, string game, Random random, AdventureMap? initialMap)
+    private sealed class Room(string code, AdventureMap initialMap)
     {
         public string Code { get; } = code;
         public List<Player> Players { get; } = [];
         public int Revision;
         public string Phase = "lobby";
-        private string selected = game;
-        private AdventureMap? map = initialMap;
-        private int position = initialMap?.StartIndex() ?? 0;
+        private AdventureMap map = initialMap;
+        private int position = initialMap.StartIndex();
         private readonly SortedSet<int> cleared = [];
         private string message = "";
         private int turn, remaining;
-        private readonly int[] deck = [1,1,2,2,3,3,4,4,5,5,6,6];
-        private readonly int[] visible = new int[12];
-        private int first = -1, second = -1;
-        private DateTimeOffset revealUntil;
 
-        public Board Snapshot() => new(Code, Revision, selected,
+        // Protocol 2 clients expect twelve zeroes in Cards for map sessions.
+        public Board Snapshot() => new(Code, Revision, "adventure",
             Players.Select(p => new Member(p.Id, p.Name, p.Ready)).ToArray(),
-            Phase, turn, [..visible], remaining, message,
-            map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
+            Phase, turn, new int[12], remaining, message,
+            map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
 
         public void OnDeparture(Player player)
         {
@@ -163,10 +150,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             Phase = "lobby";
             foreach (var p in Players) p.Ready = false;
             turn = remaining = 0;
-            position = map?.StartIndex() ?? 0;
+            position = map.StartIndex();
             cleared.Clear();
-            first = second = -1;
-            Array.Clear(visible);
         }
 
         public void Apply(Player player, Command command)
@@ -174,29 +159,24 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             bool host = Players[0] == player;
             switch (command.Action)
             {
-                case "choose" when host && Phase == "lobby" && Catalog.Find(command.Game) != null:
-                    map = PrepareMap(command.Game!, command.Map);
-                    selected = command.Game!;
-                    Reset("Игра выбрана. Подтвердите готовность.");
+                case "choose" when host && Phase == "lobby":
+                    map = PrepareMap(command.Game, command.Map);
+                    Reset("Карта выбрана. Подтвердите готовность.");
                     break;
                 case "ready" when !host && Phase == "lobby":
                     player.Ready = !player.Ready;
                     break;
                 case "start" when host && Phase == "lobby":
-                    if (Players.Count < Catalog.Find(selected)!.Minimum) throw new RuleError("Пригласите ещё одного игрока.");
                     if (Players.Skip(1).Any(p => !p.Ready)) throw new RuleError("Дождитесь готовности всех участников.");
                     Reset("");
                     Phase = "play";
-                    remaining = map?.Moves ?? (selected == "stones" ? 21 : 15);
-                    if (selected == "pairs") random.Shuffle(deck);
+                    remaining = map.Moves;
                     break;
                 case "back" when host && Phase != "lobby":
                     Reset("");
                     break;
                 case "move" when Phase == "play" && Players[turn] == player:
-                    if (map != null) Walk(map, command.Value);
-                    else if (selected == "stones") Take(command.Value, player);
-                    else Flip(command.Value, player.Seen);
+                    Walk(map, command.Value);
                     break;
                 default: throw new RuleError("Сейчас это действие недоступно.");
             }
@@ -221,37 +201,6 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             if (tile == 'E' && cleared.Count >= level.Goal) Finish("Победа! Команда собрала кристаллы и дошла до выхода.");
             else if (remaining == 0) Finish("Ходы закончились. Попробуйте ещё раз!");
             else Next();
-        }
-
-        private void Take(int count, Player player)
-        {
-            if (count < 1 || count > 3 || count > remaining) throw new RuleError("Недопустимое число камней.");
-            remaining -= count;
-            message = $"{player.Name} берёт {count}.";
-            if (remaining == 0) Finish($"Победа! Последний камень забирает {player.Name}.");
-            else Next();
-        }
-
-        private void Flip(int index, DateTimeOffset now)
-        {
-            if (index < 0 || index >= deck.Length || visible[index] != 0) throw new RuleError("Выберите закрытую руну.");
-            visible[index] = deck[index];
-            if (first < 0) { first = index; return; }
-            remaining--;
-            second = index;
-            Phase = "reveal";
-            revealUntil = now.AddMilliseconds(1700);
-        }
-
-        public void Tick(DateTimeOffset now)
-        {
-            if (Phase != "reveal" || now < revealUntil) return;
-            if (deck[first] != deck[second]) visible[first] = visible[second] = 0;
-            first = second = -1;
-            if (!visible.Contains(0)) Finish("Победа! Все шесть пар найдены.");
-            else if (remaining == 0) Finish("Ходы закончились. Попробуйте ещё раз!");
-            else { Phase = "play"; Next(); }
-            Revision++;
         }
 
         private void Next() => turn = (turn + 1) % Players.Count;

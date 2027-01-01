@@ -110,13 +110,8 @@ public sealed record AdventureMap(
 
     public static void ValidateBoard(Board board)
     {
-        if (board.Game != "adventure")
-        {
-            if (board.Map != null || board.Position != 0 || board.Collected != 0 || board.Cleared != "" ||
-                board.Remaining is < 0 or > 21) throw new InvalidDataException();
-            return;
-        }
-
+        if (board.Game != "adventure" || board.Cards is not { Length: 12 } || board.Cards.Any(i => i != 0))
+            throw new InvalidDataException();
         var map = board.Map ?? throw new InvalidDataException();
         try { map.Validate(); }
         catch (RuleError e) { throw new InvalidDataException("Некорректная сетевая карта.", e); }

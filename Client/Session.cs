@@ -118,7 +118,7 @@ public partial class MainWindow
         finally { polling = false; }
     }
 
-    private async void Act(string action, int value = 0, string? game = null)
+    private async void Act(string action, int value = 0, MapEntry? replacement = null)
     {
         if (playingAction || state is not { } before) return;
         int session = generation;
@@ -127,16 +127,22 @@ public partial class MainWindow
         try
         {
             Board? next;
-            try { next = await Send(new Command(action, before.Revision, value, game, game == "adventure" ? customMap : null)); }
+            try { next = await Send(new Command(action, before.Revision, value, replacement == null ? null : MapGame, replacement?.Map)); }
             catch (RuleError e) when (e.Status == 409 && action == "ready" && session == generation)
             {
                 next = await Send(new Command("poll", 0));
                 if (session != generation) return;
-                if (next!.Phase == "lobby" && next.Game == before.Game &&
+                if (next!.Phase == "lobby" && next.Game == before.Game && ReferenceEquals(next.Map, before.Map) &&
                     next.Members.Single(p => p.Id == me).Ready == before.Members.Single(p => p.Id == me).Ready)
                     next = await Send(new Command("ready", next.Revision));
             }
-            if (session == generation) Apply(next!);
+            if (session != generation) return;
+            if (replacement != null)
+            {
+                selectedMapId = replacement.Id;
+                customMap = replacement.Map;
+            }
+            Apply(next!);
         }
         catch (Exception e)
         {

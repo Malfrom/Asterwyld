@@ -43,26 +43,13 @@ finally { data.Delete(true); }
 await TransferTests.Run();
 var clock = new TestClock();
 var rooms = new Rooms(clock);
-var solo = rooms.Enter(new("Ведущий", null, "pairs", Catalog.Protocol));
+var level = new AdventureMap(1, "Тропа", ["S*E", ".##", "..."], 1, 2, 0);
+var solo = rooms.Enter(new("Ведущий", null, "adventure", Catalog.Protocol, level));
 var board = rooms.Execute(solo.Token, new("start", solo.Board.Revision))!;
-var seen = new Dictionary<int, int>();
-while (board.Phase != "end")
-{
-    var match = seen.GroupBy(x => x.Value).FirstOrDefault(g => g.Count() == 2);
-    int FirstUnknown() => Enumerable.Range(0, 12).First(i => board.Cards[i] == 0 && !seen.ContainsKey(i));
-    int a = match?.First().Key ?? FirstUnknown();
-    board = rooms.Execute(solo.Token, new("move", board.Revision, a))!;
-    seen[a] = board.Cards[a];
-    int b = seen.Where(p => p.Key != a && p.Value == board.Cards[a]).Select(p => p.Key).DefaultIfEmpty(-1).First();
-    if (b < 0) b = FirstUnknown();
-    board = rooms.Execute(solo.Token, new("move", board.Revision, b))!;
-    seen[b] = board.Cards[b];
-    if (seen[a] == seen[b]) { seen.Remove(a); seen.Remove(b); }
-    clock.Advance(2);
-    board = rooms.Execute(solo.Token, new("poll", 0))!;
-}
-Check(board.Cards.All(c => c != 0) && board.Message.Contains("Победа"), "pairs completed with visible information");
-rooms.Execute(solo.Token, new("back", board.Revision));
+board = rooms.Execute(solo.Token, new("move", board.Revision, 1))!;
+board = rooms.Execute(solo.Token, new("move", board.Revision, 2))!;
+Check(board.Phase == "end" && board.Message.Contains("Победа"), "solo map completed");
+board = rooms.Execute(solo.Token, new("back", board.Revision))!;
 var guest = rooms.Enter(new("Друг", board.Code, "", Catalog.Protocol));
 var beforeJoin = guest.Board with { Revision = guest.Board.Revision - 1, Members = [guest.Board.Members[0]] };
 var readyOnly = guest.Board with { Revision = guest.Board.Revision + 1,
@@ -94,39 +81,23 @@ await Reject(() => Task.FromResult(rooms.Execute(guest.Token, new("poll", 0))), 
 for (var i = 0; i < 7; ++i) rooms.Enter(new("Player" + i, board.Code, "", Catalog.Protocol));
 await Reject(() => Task.FromResult(rooms.Enter(new("Extra", board.Code, "", Catalog.Protocol))), "room capacity");
 
-// A fixed shuffle makes it possible to repeat a known mismatch until the last turn.
-var pairs = new Rooms(clock, new Random(42));
-var leader = pairs.Enter(new("Первый", null, "pairs", Catalog.Protocol));
-var partner = pairs.Enter(new("Второй", leader.Board.Code, "", Catalog.Protocol));
-board = pairs.Execute(partner.Token, new("ready", partner.Board.Revision))!;
-board = pairs.Execute(leader.Token, new("start", board.Revision))!;
-await Reject(() => Task.FromResult(pairs.Enter(new("Третий", board.Code, "", Catalog.Protocol))), "no joining during play");
-await Reject(() => Task.FromResult(pairs.Execute(leader.Token, new("move", board.Revision, 12))), "invalid card index");
-board = pairs.Execute(leader.Token, new("move", board.Revision, 0))!;
-Check(board.Remaining == 15 && board.Turn == 0 && board.Cards.Count(c => c != 0) == 1, "first flip keeps turn");
-await Reject(() => Task.FromResult(pairs.Execute(leader.Token, new("move", board.Revision, 0))), "same card twice");
-board = pairs.Execute(leader.Token, new("move", board.Revision, 1))!;
-await Reject(() => Task.FromResult(pairs.Execute(leader.Token, new("move", board.Revision, 2))), "no third flip");
-clock.AdvanceMs(1699);
-board = pairs.Execute(partner.Token, new("poll", 0))!;
-Check(board.Phase == "reveal" && board.Turn == 0 && board.Remaining == 14 &&
-    board.Cards[0] != board.Cards[1] && board.Cards.Count(c => c != 0) == 2, "mismatch visible at 1699 ms");
-clock.AdvanceMs(1);
-board = pairs.Execute(partner.Token, new("poll", 0))!;
-Check(board.Phase == "play" && board.Turn == 1 && board.Cards.All(c => c == 0), "mismatch hidden and turn passed at 1700 ms");
-for (int turn = 1; turn < 15; turn++)
-{
-    var token = turn % 2 == 0 ? leader.Token : partner.Token;
-    board = pairs.Execute(token, new("move", board.Revision, 0))!;
-    board = pairs.Execute(token, new("move", board.Revision, 1))!;
-    clock.AdvanceMs(1700);
-    board = pairs.Execute(token, new("poll", 0))!;
-}
-Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("Ходы закончились"), "loss after 15 mismatches");
-await Reject(() => Task.FromResult(pairs.Execute(leader.Token, new("move", board.Revision, 0))), "no move after loss");
+var leader = rooms.Enter(new("Первый", null, "adventure", Catalog.Protocol, level));
+var partner = rooms.Enter(new("Второй", leader.Board.Code, "", Catalog.Protocol));
+board = rooms.Execute(partner.Token, new("ready", partner.Board.Revision))!;
+board = rooms.Execute(leader.Token, new("start", board.Revision))!;
+await Reject(() => Task.FromResult(rooms.Enter(new("Третий", board.Code, "", Catalog.Protocol))), "no joining during play");
+await Reject(() => Task.FromResult(rooms.Execute(leader.Token, new("choose", board.Revision, Game: "adventure", Map: level))), "no map changes during play");
+board = rooms.Execute(leader.Token, new("move", board.Revision, 1))!;
+Check(board.Remaining == 1 && board.Turn == 1 && board.Collected == 1, "crystal and turn passed");
+clock.Advance(10);
+var poll = rooms.Execute(partner.Token, new("poll", 0))!;
+Check(poll.Revision == board.Revision && poll.Position == 1 && poll.Turn == 1, "map waits for next player");
+board = rooms.Execute(partner.Token, new("move", board.Revision, 0))!;
+Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("Ходы закончились"), "team loss");
+await Reject(() => Task.FromResult(rooms.Execute(leader.Token, new("move", board.Revision, 1))), "no move after loss");
 
 const int port = 25187;
-await using var host = new DirectHost("Host", "pairs", port, loopback: true);
+await using var host = new DirectHost("Host", "adventure", port, loopback: true, map: level);
 await host.StartAsync();
 var invite = new Invite(IPAddress.Loopback, host.Owner.Board.Code, host.Pin);
 Check(Invite.Parse(invite.ToString()) == invite, "invite round trip");
@@ -138,31 +109,34 @@ await Reject(() => remote.Join("host"), "duplicate name");
 var joined = await remote.Join("Друг");
 board = host.Send(new("poll", 0));
 Check(board.Members.Length == 2, "TLS join");
-await Reject(() => remote.Send(new("choose", board.Revision, Game: "stones")), "only host selects");
+var replacement = level with { Title = "Возвращение", Rows = ["E*S", "##.", "..."] };
+var choose = new Command("choose", board.Revision, Game: "adventure", Map: replacement);
+await Reject(() => remote.Send(choose), "only host selects");
 await Reject(() => remote.Send(new("start", board.Revision)), "only host starts");
 board = (await remote.Send(new("ready", board.Revision)))!;
-board = host.Send(new("choose", board.Revision, Game: "stones"));
-Check(!board.Members[1].Ready, "ready reset");
+board = host.Send(choose with { Revision = board.Revision });
+Check(!board.Members[1].Ready && board.Position == 2, "map change resets ready and position");
+var preview = (await remote.Send(new("poll", 0)))!;
+Check(preview.Offer?.Title == replacement.Title && preview.Map == null, "replacement preview");
+var accepted = await new MapTransfer().Resolve(preview, _ => true, remote.Send);
+Check(accepted.Map?.Rows.SequenceEqual(replacement.Rows) == true, "replacement map loaded");
 await Reject(() => Task.FromResult(host.Send(new("start", board.Revision))), "start requires ready");
 board = (await remote.Send(new("ready", board.Revision)))!;
 await Reject(() => remote.Send(new("ready", board.Revision - 1)), "stale command", 409);
 board = host.Send(new("start", board.Revision));
 await Reject(() => remote.Send(new("move", board.Revision, 1)), "out of turn");
-await Reject(() => Task.FromResult(host.Send(new("move", board.Revision, 0))), "must take at least one stone");
-await Reject(() => Task.FromResult(host.Send(new("move", board.Revision, 4))), "cannot take four stones");
-while (board.Remaining > 1)
-{
-    var move = new Command("move", board.Revision, Math.Min(3, board.Remaining - 1));
-    board = board.Turn == 0 ? host.Send(move) : (await remote.Send(move))!;
-}
-await Reject(() => remote.Send(new("move", board.Revision, 2)), "cannot take more than remain");
-board = (await remote.Send(new("move", board.Revision, 1)))!;
-Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("Друг"), "last stone wins");
+await Reject(() => Task.FromResult(host.Send(new("move", board.Revision, 2))), "cannot stay on start");
+await Reject(() => Task.FromResult(host.Send(new("move", board.Revision, 0))), "cannot jump to exit");
+board = host.Send(new("move", board.Revision, 1));
+await Reject(() => Task.FromResult(host.Send(new("move", board.Revision, 0))), "cannot move twice");
+board = (await remote.Send(new("move", board.Revision, 0)))!;
+Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("Победа"), "team wins on changed map");
 var outcome = board.Message;
 await remote.Send(new("leave", 0));
 board = host.Send(new("poll", 0));
 Check(board.Phase == "lobby" && board.Message == outcome && board.Members.Length == 1, "winner leaving preserves result");
-await Reject(() => Task.FromResult(host.Send(new("start", board.Revision))), "stones requires two players");
+board = host.Send(new("start", board.Revision));
+Check(board.Phase == "play" && board.Position == 2 && board.Collected == 0, "solo replay after guest leaves");
 
 sealed class TestClock : TimeProvider
 {
