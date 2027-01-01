@@ -127,7 +127,7 @@ internal static class AdventureTests
         Check(board.Phase == "end" && board.Remaining == 0 && board.Message.Contains("закончились"), "trap loss clamps at zero");
         Send(host, "back");
         Send(guest, "ready");
-        Check(Catalog.Games is [{ Id: "adventure" }], "only maps in catalog");
+        Check(Catalog.Games is [{ Id: "adventure" }, { Id: "bastion" }], "only adventure and Bastion in catalog");
         foreach (var removed in new[] { "pairs", "stones" })
         {
             Check(Catalog.Find(removed) == null, $"no catalog entry for {removed}");
@@ -140,7 +140,7 @@ internal static class AdventureTests
         Reject<RuleError>(() => Send(host, "choose", game: "adventure"), "cannot deselect map");
         Send(host, "poll");
         Check(board.Map?.Moves == 2 && board.Members[1].Ready, "rejected changes keep map and readiness");
-        Check(board.Cards.SequenceEqual(new int[12]), "protocol 2 empty cards");
+        Check(board.Cards.SequenceEqual(new int[12]), "empty compatibility cards");
         Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board with { Cards = [] }, guest.Id, code), "missing compatibility data");
         board.Cards[0] = 1;
         Reject<InvalidDataException>(() => GuestConnection.ValidateBoard(board, guest.Id, code), "nonzero compatibility data");

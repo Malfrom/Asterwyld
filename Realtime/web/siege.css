@@ -1,0 +1,88 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{--accent:#f5ce85;--ink:#071421;--mint:#84ddca;--edge:#8c7450;--light:#f8eaca;--pane:linear-gradient(160deg,#183341f7,#0b1725f7);color-scheme:dark}
+body{margin:0;user-select:none;background:#050b14;color:var(--light);font:17px/1.35 "Segoe UI",sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit;min-width:0;background:linear-gradient(#1b3847,#102332);border:1px solid #537276;border-radius:4px;padding:8px 13px}
+button{cursor:pointer;transition:filter .14s,box-shadow .14s}
+button:hover:enabled,button:focus-visible{border-color:var(--accent);filter:brightness(1.23);box-shadow:0 0 15px #f4cf7622;outline:none}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.52;cursor:default}
+.primary{border-color:#ffe8a6;background:linear-gradient(#ffe5a0,#c68e4d);box-shadow:inset 0 0 0 2px #c28a4b;color:#231708;font-weight:650}
+#stage{width:1280px;height:720px;overflow:hidden;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--scale,1))}
+#landing,#arena,#scene,#overlay{position:absolute;inset:0}
+#landing{background:linear-gradient(90deg,#06111bef,#0d2132e6 52%,#08101de6),url(arena.png) center/cover}
+.top,.row,.brand,#head,.headend,.picker,#tray,.record,#partyBar,#preview,#context{display:flex;align-items:center;gap:10px}
+.top{margin:18px 53px 0;color:var(--accent);font:21px Georgia;letter-spacing:4px}
+.top span{font:13px 'Segoe UI';letter-spacing:2px;color:#99b9c9;margin-left:auto}
+.top img,.brand img{height:40px}
+.picker{padding:0 66px;gap:62px;align-items:flex-start}
+h1,h2{font:normal 33px Georgia;margin:12px 0 18px;color:var(--accent)}
+h2{font-size:27px}
+#roster{display:grid;grid-template-columns:repeat(5,128px);gap:10px}
+#roster button{position:relative;padding:0;overflow:hidden;border-radius:5px;height:104px}
+#roster canvas{width:100%;margin-top:-11px}
+#roster span{font-size:14px;position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#07101bfd 45%);padding:13px 1px 5px;text-shadow:0 2px 3px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#roster .chosen{border:2px solid #ffd783;box-shadow:0 0 14px #fbb85177}
+#roster .chosen span{color:#ffd680}
+aside{width:406px;margin-top:24px;padding:20px;text-align:center;background:radial-gradient(ellipse at 50% 0,#294e59e3,#0d1925ed 60%);border:1px solid var(--edge);border-radius:8px;box-shadow:inset 0 0 0 4px #071422}
+#face canvas{display:block;margin:auto;border-radius:50%;border:2px solid var(--accent)}
+#hero{font-size:24px;margin:12px 0 8px}#desc{font-size:15px;margin:0;color:#d0dddd;min-height:44px}
+#preview{justify-content:center;margin:15px 0}
+#preview canvas{width:48px;height:48px;border:1px solid #88794d;border-radius:5px}
+#session{display:grid;gap:10px}
+#session input,#session select{width:50%}#solo{padding:12px}
+#members{display:grid;grid-template-columns:repeat(2,1fr);font-size:13px;margin:10px auto}
+#members div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#scene{cursor:crosshair}
+#head,#tray{position:absolute;left:0;right:0;justify-content:space-between}
+#head{top:0;padding:10px 20px;align-items:flex-start;background:linear-gradient(#07101ce8,transparent)}
+.brand,.headend,#task,#panel,#tip,#flash{background:var(--pane);border:1px solid var(--edge);border-radius:5px;box-shadow:0 5px 16px #03081392,inset 0 0 0 2px #091827}
+.brand{font-size:15px;min-width:230px;padding:6px 12px}.brand .meter{width:150px;height:8px;margin:4px auto 0}
+.brand b{color:var(--accent)}.brand small{color:#cbddde}
+.headend{padding:5px 8px 5px 15px;font-size:15px}
+.headend button,#abilities button:not(.tile){padding:5px 10px}
+#task{padding:12px 23px;color:var(--accent);font:19px Georgia;max-width:530px}
+#alert,#context{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+#alert{top:80px;text-shadow:0 1px 3px black,0 1px 4px black;font-weight:550;font-size:16px;pointer-events:none}
+#context{bottom:134px;z-index:2}
+#partyBar{position:absolute;left:14px;top:97px;flex-direction:column;gap:4px;width:129px}
+#partyBar button{width:100%;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px;background:#0b1c2ccc}
+#tray{bottom:0;height:116px;padding:8px 17px 9px 143px;background:linear-gradient(#18313ded,#081522 82%);border-top:2px solid #b49255;box-shadow:0 -4px 18px #02101670}
+#mini{position:absolute;bottom:10px;left:14px;width:115px;height:191px;border:2px solid #c29d62;box-shadow:0 0 0 4px #09141b;cursor:pointer}
+#self{padding:0;border-radius:50%;overflow:hidden;width:87px;height:87px;border:2px solid var(--edge);flex:none}
+#self canvas{width:100%}
+.details{width:184px;flex:none}
+.details b{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;color:var(--accent);margin-bottom:5px}
+.details small{font-size:13px}
+.meter{height:16px;background:#050e1d;position:relative;border-radius:3px;overflow:hidden;margin:3px 0;text-align:center}
+.meter i{display:block;height:100%;background:linear-gradient(#6fda9c,#298863)}
+.meter span{position:absolute;inset:-1px 0;font:600 12px "Segoe UI";color:white;text-shadow:1px 1px 2px #000}
+.meter.xp{height:4px}#mp{background:linear-gradient(#72b2f3,#2e5e9d)}#xp{background:#ffcb6e}
+#abilities{flex:1;min-width:0;height:94px;padding:0 13px;border-left:1px solid #537078;border-right:1px solid #537078}
+#abilities .row{justify-content:space-between;font-size:14px;color:var(--accent)}
+#spells,#bag{display:flex;gap:4px;align-items:center;height:61px}
+.tile{width:54px;height:54px;position:relative;display:block;flex-shrink:1;padding:0;overflow:hidden}
+.tile canvas{height:100%;width:100%;object-fit:cover}
+.tile small,.tile .rank,.tile i{position:absolute;font:bold 12px 'Segoe UI';background:#030b17d1;min-width:14px}
+.tile small{left:0;top:0}.tile .rank{bottom:0;right:0}.tile i:not(:empty){inset:0;font:20px/48px Georgia}
+.tile.unknown canvas{opacity:.47;filter:grayscale(.55)}
+.tile.can,.tile.on{border:2px solid var(--accent)}
+.tile.can:after{content:'+';position:absolute;background:var(--accent);color:#152531;right:0;top:0;width:16px;font:bold 16px Georgia}
+#storage{width:303px}#shop{padding:5px 0;width:100%;color:var(--accent);font-size:16px}
+#bag .tile{height:46px}
+#overlay{background:#020a14ac;display:grid;place-items:center;z-index:3}
+#panel{width:754px;max-height:656px;padding:22px 26px}
+.heading{justify-content:space-between;border-bottom:1px solid #a48d62;padding-bottom:12px}
+.heading h2{margin:0}
+#content{overflow:auto;max-height:546px;margin-top:13px;scrollbar-color:#658586 #061624}
+#content>button{margin:5px}
+#content p{font-size:16px;color:#cfdee2}
+#content .done{color:var(--mint)}
+.record{border-bottom:1px solid #355060;padding:10px 8px;font-size:15px}
+.record canvas{width:53px;height:53px}
+.record p{margin:0;white-space:pre-line;flex:1}
+.record strong{display:block;color:var(--accent)}
+.vendors,.pool{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.vendors button{padding:6px;font-size:14px}.pool button{padding:0}.pool canvas{display:block;width:52px}
+#tip,#flash{white-space:pre-line;z-index:6;position:absolute;pointer-events:none;padding:12px;font-size:15px;overflow-wrap:anywhere}
+#tip{width:308px}#flash{bottom:157px;left:50%;transform:translateX(-50%);max-width:510px}

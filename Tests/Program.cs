@@ -26,6 +26,8 @@ Check(Versions.Stable("v0.10.0") > Versions.Stable("v0.9.9") &&
     Versions.Stable("v0.3.0-beta") == null, "stable versions");
 
 AdventureTests.Run();
+BattleRoomTests.Run();
+RealtimeWireTests.Run();
 await DiscoveryTests.Run();
 MapLibraryTests.Run();
 await MapUpdateTests.Run();

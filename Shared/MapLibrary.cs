@@ -69,6 +69,63 @@ public sealed class MapLibrary(string root)
 
     public void EnsureDirectory() => CheckDirectory(new(folder), create: true);
 
+    private string BattlePath(MapRelease release)
+    {
+        if (!AdventureMap.ValidVersion(release.Version) || release.Bytes is <= 0 or > 16777216)
+            throw Changed();
+        EnsureDirectory();
+        return Path.Combine(folder,$"StarfallBastion-{release.Version}.zip");
+    }
+
+    public bool HasBattle(MapRelease release)
+    {
+        try
+        {
+            var file = new FileInfo(BattlePath(release));
+            if (!file.Exists || file.Length != release.Bytes || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                return false;
+            using var stream = file.OpenRead();
+            return stream.Length == release.Bytes &&
+                Convert.ToHexString(SHA256.HashData(stream)).Equals(release.Sha256,StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { return false; }
+    }
+
+    public byte[] ReadBattle(MapRelease release)
+    {
+        var bytes = ReadFile(BattlePath(release),release.Bytes);
+        release.Verify(bytes);
+        return bytes;
+    }
+
+    public void InstallBattle(MapRelease release, byte[] bytes)
+    {
+        release.Verify(bytes);
+        var path = BattlePath(release);
+        var target = new FileInfo(path);
+        if (target.LinkTarget != null || (target.Exists && target.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            throw Changed();
+        if (HasBattle(release)) return;
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".part";
+        var stream = new FileStream(temp,FileMode.CreateNew,FileAccess.Write);
+        try
+        {
+            using (stream) stream.Write(bytes);
+            if (target.Exists)
+                File.Replace(temp,path,path + ".damaged-" + Guid.NewGuid().ToString("N"));
+            else
+                File.Move(temp,path);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public void DeleteBattle(MapRelease release, Action<string> recycle)
+    {
+        ReadBattle(release);
+        recycle(BattlePath(release));
+    }
+
     public static byte[] ReadTrack(string directory, MapTrack track)
     {
         CheckDirectory(new(directory));

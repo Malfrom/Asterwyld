@@ -5,6 +5,8 @@ namespace Asterwyld;
 public interface IOnlineRoom : IAsyncDisposable
 {
     bool Hosting { get; }
+    event Action<Guid, string>? BattleReceived;
+    void SendBattle(string json);
     Task<Welcome> Open(string name, string game, AdventureMap? map, string? invitation);
     Task<Board?> Send(Command cmd);
     void Pump();

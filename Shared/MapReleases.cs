@@ -7,7 +7,8 @@ namespace Asterwyld;
 
 public sealed record MapProject(string Id, string Title, string Kind)
 {
-    public bool CanDownload => Kind == "adventure";
+    public bool IsBastion => Kind == "realtime" && Id == "StarfallBastion" && Title == "Бастион Зорепада";
+    public bool CanDownload => Kind == "adventure" || IsBastion;
 }
 public sealed record FieldPreview(string[] Rows, int Goal, int Moves, int TrapCost, string? Description = null)
 {
@@ -110,7 +111,7 @@ public static class MapReleases
         int limit = project.Kind == "adventure" ? AdventureMap.MaxBytes : 16 * 1024 * 1024;
         if (list == null || list.Length == 0 || list.Any(r => r == null || !AdventureMap.ValidVersion(r.Version) ||
             r.Bytes <= 0 || r.Bytes > limit || r.Sha256 is not { Length: 64 } || !r.Sha256.All(char.IsAsciiHexDigit) ||
-            (r.Track != null && (!project.CanDownload || !r.Track.Valid() || r.Track.Project != project.Id))) ||
+            (r.Track != null && (project.Kind != "adventure" || !r.Track.Valid() || r.Track.Project != project.Id))) ||
             list.Select(r => r.Version).Distinct().Count() != list.Length)
             throw new InvalidDataException();
         foreach (var release in list)
@@ -119,10 +120,10 @@ public static class MapReleases
                 throw new InvalidDataException();
             if (release.Preview != null)
             {
-                if (!project.CanDownload) throw new InvalidDataException();
+                if (project.Kind != "adventure") throw new InvalidDataException();
                 release.Preview.ToMap(project,release.Version);
             }
-            if (release.Brief is { } brief && (project.CanDownload ||
+            if (release.Brief is { } brief && (project.Kind != "realtime" ||
                 new[] { brief.Description, brief.Objective, brief.Rules }.Any(text =>
                     string.IsNullOrWhiteSpace(text) || text.Length > 480 ||
                     Regex.IsMatch(text, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))))
@@ -162,6 +163,14 @@ public static class MapReleases
         var history = await Find(commit,project,token);
         return await MapUpdate.Match(commit,project,installed,history,
             baseline => ReadLevel(commit,project,baseline,token));
+    }
+
+    public static async Task<byte[]> DownloadBattle(string commit, MapProject project, MapRelease release, CancellationToken token)
+    {
+        if (!project.IsBastion || release.Bytes is <= 0 or > 16 * 1024 * 1024) throw new InvalidDataException();
+        var data = await ReadAsset(commit,project,release,"map.zip",release.Bytes,token);
+        release.Verify(data);
+        return data;
     }
 
     public static async Task<byte[]> ReadImage(string commit, MapProject project, MapRelease release, CancellationToken token)
@@ -204,7 +213,7 @@ public static class MapReleases
     {
         var track = map.Track ?? throw new InvalidDataException();
         var (commit, projects) = await Open(token);
-        var project = projects.SingleOrDefault(p => p.Id == track.Project && p.CanDownload && p.Title == map.Title)
+        var project = projects.SingleOrDefault(p => p.Id == track.Project && p.Kind == "adventure" && p.Title == map.Title)
             ?? throw new RuleError("Карта с музыкой ещё не опубликована.");
         var release = (await Find(commit, project, token)).SingleOrDefault(r => r.Version == map.Version && r.Track == track)
             ?? throw new RuleError("Музыка этой версии не найдена в каталоге.");

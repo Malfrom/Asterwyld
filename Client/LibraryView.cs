@@ -87,6 +87,7 @@ public partial class MainWindow
 
     private void SelectInstalled(MapEntry entry)
     {
+        selectedBattle = null;
         chosenRevisions.Remove(entry.Map.Title);
         ShowHome(entry);
         if (customMap != null && Notice.Text.Length == 0)
@@ -96,6 +97,7 @@ public partial class MainWindow
     private void ChooseEntry(MapEntry entry)
     {
         if (OpenEntry(entry) is not { } map) return;
+        selectedBattle = null;
         chosenRevisions[map.Title] = entry.Id;
         selectedMapId = entry.Id;
         customMap = map;
@@ -139,17 +141,35 @@ public partial class MainWindow
     private void ShowMaps(bool inLobby, MapEntry? installed = null)
     {
         IReadOnlyList<MapGroup> groups = [];
+        MapRelease[] battles = [];
         try
         {
             ImportInstalledMaps();
             groups = library.Groups();
+            if (!inLobby) battles = Bastion.History.Where(library.HasBattle).ToArray();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         { Notice.Text = "Не удалось открыть библиотеку. Проверьте права на папку карт."; }
 
         MapEntry Current(MapGroup group) => inLobby && group.Revisions.Any(e => e.Id == selectedMapId)
             ? group.Select(selectedMapId) : group.Select(chosenRevisions.GetValueOrDefault(group.Title));
-        if (!inLobby)
+        var battleVersion = battles.FirstOrDefault(b => b.Version == chosenBattleVersion) ?? battles.FirstOrDefault();
+        if (battleVersion != null)
+        {
+            try { Bastion.Select(library,battleVersion); }
+            catch (Exception ex) when (MapError(ex))
+            {
+                Notice.Text = "Не удалось открыть «Бастион Зорепада». Проверьте архив карты.";
+                battleVersion = null;
+            }
+        }
+        if (!inLobby && (selectedBattle != null || groups.Count == 0))
+        {
+            selectedBattle = battleVersion;
+            customMap = null;
+            selectedMapId = null;
+        }
+        if (!inLobby && selectedBattle == null)
         {
             var title = installed?.Map.Title ?? customMap?.Title;
             var group = groups.FirstOrDefault(g => string.Equals(g.Title, title, StringComparison.OrdinalIgnoreCase))
@@ -167,7 +187,13 @@ public partial class MainWindow
         }
         var header = new DockPanel();
         var previewMap = inLobby ? state?.Map : customMap;
-        if (previewMap != null && groups.Count > 0)
+        if (!inLobby && selectedBattle is { } activeBattle)
+        {
+            var toggle = PreviewButton(() => ShowInstalledBattle(activeBattle));
+            DockPanel.SetDock(toggle, Dock.Right);
+            header.Children.Add(toggle);
+        }
+        else if (previewMap != null && groups.Count > 0)
         {
             var toggle = PreviewButton(previewMap);
             DockPanel.SetDock(toggle, Dock.Right);
@@ -175,14 +201,15 @@ public partial class MainWindow
         }
         if (!inLobby)
         {
-            var players = Text("1–8 игроков", 15, Dim);
+            var players = Text(selectedBattle != null && selectedBattle.Version != Bastion.NetworkVersion ? "1 игрок" : "1–8 игроков", 15, Dim);
             players.Margin = new Thickness(0,0,16,0);
             DockPanel.SetDock(players, Dock.Right);
             header.Children.Add(players);
         }
-        header.Children.Add(Text($"Мои карты  ·  {groups.Count}", 19, Gold, true));
+        int count = groups.Count + (battleVersion == null ? 0 : 1);
+        header.Children.Add(Text($"Мои карты  ·  {count}", 19, Gold, true));
         Add(header, 14);
-        if (groups.Count == 0)
+        if (count == 0)
         {
             var hint = Text(inLobby ? "В библиотеке нет других карт." :
                 "Найдите карту на GitHub или добавьте её из файла. Для входа по приглашению карта не нужна.", 17, Dim);
@@ -195,6 +222,8 @@ public partial class MainWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         pane.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
+        if (battleVersion != null)
+            items.Children.Add(BattleRow(battles,battleVersion));
         foreach (var group in groups)
         {
             var entry = Current(group);
@@ -211,20 +240,8 @@ public partial class MainWindow
         var row = new DockPanel { Margin = new Thickness(0,0,3,0) };
         var map = entry.Map;
         var revision = RevisionLabel(map.Version, entry.Id);
-        Button Tool(string icon, string label, Action click, Brush color)
-        {
-            var b = ButtonFor(icon, click);
-            b.FontFamily = new FontFamily("Segoe MDL2 Assets");
-            b.Foreground = color;
-            b.Width = 56;
-            b.FontSize = 20;
-            b.Padding = new Thickness(0);
-            b.Margin = new Thickness(10,7,0,0);
-            b.ToolTip = label;
-            AutomationProperties.SetName(b, label + " · " + map.Title + " · " + revision);
-            DockPanel.SetDock(b, Dock.Right);
-            return b;
-        }
+        Button Tool(string icon, string label, Action click, Brush color) =>
+            LibraryTool(icon,label,click,color,map.Title + " · " + revision);
         if (!inLobby)
         {
             row.Children.Add(Tool("\uE74D", "Удалить карту", () => RemoveEntry(entry), Ink("#FFC0B4")));

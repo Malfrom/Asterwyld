@@ -98,9 +98,9 @@ public partial class MainWindow
             var installed = library.Import(level);
             chosenRevisions.Remove(title);
             // A completed background download must not navigate away from a lobby or a different page.
-            if (!entering && updateRows.ContainsKey(title))
+            if (!entering && battle == null && updateRows.ContainsKey(title))
             {
-                if (ReferenceEquals(row.Button,updateRows[title].Button)) ShowHome(installed);
+                if (selectedBattle == null && ReferenceEquals(row.Button,updateRows[title].Button)) ShowHome(installed);
                 else Home();
                 if (Notice.Text.Length == 0)
                     Notice.Text = $"Установлена v{update.Release.Version}. Прежние версии сохранены.";

@@ -92,6 +92,12 @@ public partial class MainWindow
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             _ = Run(async token =>
             {
+                if (map.IsBastion)
+                {
+                    await InstallBattle(commit,release,token);
+                    if (Body.Children.Contains(pane)) SelectInstalledBattle(release);
+                    return;
+                }
                 var level = await MapReleases.Download(commit, map, release, token);
                 token.ThrowIfCancellationRequested();
                 if (!Body.Children.Contains(pane)) return;
@@ -173,10 +179,17 @@ public partial class MainWindow
                     }));
                 else
                     actions.Children.Add(Text("Нет превью",16,Dim));
-                if (map.CanDownload)
+                if (map.IsBastion && Bastion.Supported(release) == null)
+                    footer.Children.Add(Text("Для этой версии обновите Asterwyld.",16,Dim));
+                else if (map.IsBastion && library.HasBattle(release))
+                    footer.Children.Add(ButtonFor($"Открыть v{release.Version} в «Моих картах»", () => ChooseBattle(release), true));
+                else if (map.CanDownload)
                     footer.Children.Add(ButtonFor($"Скачать v{release.Version}   ↓", () => Download(commit,map,release), true));
                 else
                     footer.Children.Add(Text("Для игры нужна сборка с поддержкой карт в реальном времени.",16,Dim));
+                if (map.IsBastion && Bastion.Supported(release) != null)
+                    footer.Children.Add(Text(release.Version == Bastion.NetworkVersion ?
+                        "Одиночная игра или комната по коду для 1–8 игроков." : "Архивная версия для одиночной игры.",16,Dim));
             }
             picker.SelectionChanged += (_,_) => { PlayClick(); SelectRelease(); };
             SelectRelease();

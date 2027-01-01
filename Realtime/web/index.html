@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asterwyld</title>
+<link rel="icon" href="star.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <section id="home" hidden>
+    <div class="brand"><img src="star.svg" alt="">Asterwyld</div>
+    <div id="heroMenu">
+      <h1></h1>
+      <p class="subtitle"></p>
+      <div id="cards" role="group" aria-label="Выбор героя"></div>
+      <div id="skillInfo"></div>
+      <div class="buttons">
+        <button id="solo" class="gold" data-icon="sword">Играть одному</button>
+        <button id="team" data-icon="party">С друзьями</button>
+      </div>
+    </div>
+    <div id="lobby" hidden>
+      <h1>Сбор отряда</h1>
+      <p class="subtitle">Код комнаты <button id="code" title="Скопировать код"></button></p>
+      <div id="members"></div>
+      <div id="pick" class="buttons"></div>
+      <div class="buttons"><button id="leaveLobby">Покинуть комнату</button><button id="launch" class="gold">Начать бой</button></div>
+    </div>
+    <div class="menuFoot"><span data-icon="party">1–4 игрока</span><span></span></div>
+  </section>
+  <section id="match" hidden>
+    <canvas id="field" width="1280" height="720" tabindex="-1" aria-label="Поле битвы"></canvas>
+    <div id="waveBar" class="panel"><div data-icon="sword" id="wave"></div><small id="incoming"></small></div>
+    <div id="heart" class="panel">
+       <div><span data-icon="crystal">Ядро бастиона</span><b id="core"></b></div>
+       <div class="meter"><div id="coreLife"></div></div>
+    </div>
+    <div id="boss" hidden><span></span><div class="meter"><div id="bossLife"></div></div></div>
+    <div id="buff" hidden></div>
+    <div id="store" class="panel">
+      <div class="storeTitle"><span id="timeLeft"></span><button id="next">Начать волну</button></div>
+      <div id="offers"></div>
+    </div>
+    <div id="heroBar" class="panel">
+      <div class="face" id="avatar"></div>
+      <div class="vitals"><div id="heroName"></div><div class="meter"><div id="life"></div></div><small id="health"></small></div>
+      <span data-icon="coin" id="wallet"></span>
+    </div>
+    <button id="cast"><span id="ability"></span><kbd id="cd">Пробел</kbd></button>
+    <div id="hint">WASD или щелчок для движения · Атака автоматическая</div>
+    <div id="result" class="veil" hidden>
+      <div class="sheet"><img class="medal" alt="" src="star.svg"><h2 id="outcome"></h2><p id="score"></p>
+        <div class="buttons"><button id="exitResult">В меню</button><button id="retry" class="gold">Ещё раз</button></div>
+      </div>
+    </div>
+  </section>
+  <nav hidden>
+    <button id="audio" aria-label="Звук" title="Звук" data-icon="sound"></button>
+    <button id="help" aria-label="Как играть" title="Как играть" data-icon="help"></button>
+    <button id="screen" aria-label="На весь экран" title="На весь экран" data-icon="full"></button>
+    <button id="pause" aria-label="Меню" title="Меню (Esc)" data-icon="menu" hidden></button>
+  </nav>
+  <div id="overlay" class="veil" hidden>
+    <article class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button id="close" aria-label="Закрыть" data-icon="close"></button>
+      <h2 id="modalTitle"></h2>
+      <div id="guide" hidden>
+        <p></p>
+        <dl>
+          <dt>WASD · стрелки · мышь</dt><dd>Движение. Врагов в радиусе герой атакует сам.</dd>
+          <dt>Пробел · Q</dt><dd>Способность героя, когда враг рядом.</dd>
+          <dt>1 · 2 · 3</dt><dd>В перерыве тратьте золото на силу, скорость атаки или ремонт ядра.</dd>
+          <dt>Esc</dt><dd>Меню. Пауза работает только в одиночной игре.</dd>
+        </dl>
+        <button class="gold" id="understood">Понятно</button>
+      </div>
+      <div id="network" hidden>
+        <p id="netInfo"></p>
+        <label>Имя игрока<input id="name" maxlength="18" value="Странник" autocomplete="off"></label>
+        <button class="gold" id="create" data-icon="party">Создать комнату</button>
+        <div id="joinForm"><input id="ticket" aria-label="Код комнаты" placeholder="Код комнаты" maxlength="6" autocomplete="off"><button id="join">Войти</button></div>
+        <div id="netError" role="alert"></div>
+      </div>
+      <div id="confirm" hidden>
+        <p id="pauseInfo"></p>
+        <div class="buttons"><button id="quit">Выйти в меню</button><button class="gold" id="resume">Продолжить</button></div>
+      </div>
+    </article>
+  </div>
+  <section id="waiting" class="veil">
+    <div class="sheet">
+      <img class="medal" alt="" src="star.svg">
+      <h2 id="waitTitle">Подготовка поля боя</h2>
+      <p id="waitInfo" role="status">Загружаем карту…</p>
+      <div class="buttons"><button id="cancelWait" hidden>Выйти</button></div>
+    </div>
+  </section>
+  <div id="toast" hidden role="status"></div>
+</main>
+<script type="module" src="main.js"></script>
+</body></html>

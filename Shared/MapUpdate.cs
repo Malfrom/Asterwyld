@@ -4,7 +4,7 @@ public sealed record MapUpdate(string Commit, MapProject Project, MapRelease Rel
 {
     public static MapProject? ProjectFor(MapGroup group, IEnumerable<MapProject> catalog)
     {
-        var matches = catalog.Where(p => p.CanDownload &&
+        var matches = catalog.Where(p => p.Kind == "adventure" &&
             p.Title.Equals(group.Title, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }

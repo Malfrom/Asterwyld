@@ -167,5 +167,6 @@
         <Image Grid.Row="1" Source="{Binding Source, ElementName=ArenaPicture}" Margin="12,0,12,12"
             Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
     </Grid>
+    <Grid x:Name="BattleLayer" Visibility="Collapsed" Background="#030912" WindowChrome.IsHitTestVisibleInChrome="True"/>
  </Grid>
 </Window>

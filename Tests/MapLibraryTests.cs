@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Text.Json;
 using Asterwyld;
 
 internal static class MapLibraryTests
@@ -15,10 +17,85 @@ internal static class MapLibraryTests
         throw new Exception(label);
     }
 
+    private static JsonElement ReadJson(ZipArchive archive, string name)
+    {
+        using var entry = archive.GetEntry(name)!.Open();
+        return JsonSerializer.Deserialize<JsonElement>(entry);
+    }
+
+    private static void CheckBattleLibrary(string catalog, MapProject project, MapRelease[] history)
+    {
+        var root = Directory.CreateTempSubdirectory("battle-test-");
+        try
+        {
+            var library = new MapLibrary(root.FullName);
+            var current = history.First();
+            var old = history.Last();
+            var bytes = File.ReadAllBytes(Path.Combine(catalog,current.File(project)));
+            library.InstallBattle(current,bytes);
+            library.InstallBattle(old,File.ReadAllBytes(Path.Combine(catalog,old.File(project))));
+            Check(library.HasBattle(current) && library.HasBattle(old) && library.ReadBattle(current).SequenceEqual(bytes),
+                "realtime revisions coexist and export unchanged");
+            var path = root.GetFiles($"*-{current.Version}.zip").Single().FullName;
+            var damaged = bytes.ToArray();
+            damaged[100] ^= 1;
+            try { library.InstallBattle(current,damaged); throw new Exception("accepted tampered map"); }
+            catch (RuleError) { Check(library.HasBattle(current),"bad download preserves valid archive"); }
+            File.WriteAllBytes(path,damaged);
+            Check(!library.HasBattle(current) && library.HasBattle(old),"isolate corrupt archive");
+            library.InstallBattle(current,bytes);
+            Check(library.HasBattle(current) && File.ReadAllBytes(root.GetFiles("*.damaged-*").Single().FullName)
+                .SequenceEqual(damaged),"repair preserves original data");
+            library.DeleteBattle(old,File.Delete);
+            Check(!library.HasBattle(old) && library.HasBattle(current),"delete only selected revision");
+        }
+        finally { root.Delete(true); }
+    }
+
+    private static void CheckBastion(ZipArchive archive, JsonElement scenario, MapRelease release)
+    {
+        Check(release.Image != null && scenario.GetProperty("id").GetString() == "starfall-bastion",
+            $"Bastion {release.Version} preview and scenario");
+        if (release.Version is "0.1.0" or "0.2.0")
+        {
+            var heroes = scenario.GetProperty("heroes");
+            Check(scenario.GetProperty("waves").GetArrayLength() == 6 &&
+                heroes.GetProperty("knight").GetProperty("attackType").GetString() == "cleave" &&
+                heroes.GetProperty("ranger").GetProperty("attackType").GetString() == "shot" &&
+                heroes.GetProperty("mage").GetProperty("attackType").GetString() == "splash",
+                "archived defense heroes and attacks");
+            return;
+        }
+
+        var roster = ReadJson(archive, "roster.json");
+        var campaign = ReadJson(archive, "campaign.json");
+        var champions = roster.GetProperty("heroes");
+        Check(scenario.GetProperty("siege").GetBoolean() && archive.GetEntry("goods.json") != null &&
+            roster.GetProperty("selectable").EnumerateArray().Select(v => v.GetString()).SequenceEqual(Catalog.Heroes) &&
+            Catalog.Heroes.All(kind => champions.GetProperty(kind).GetProperty("name").GetString()?.Length > 0 &&
+                champions.GetProperty(kind).GetProperty("description").GetString()?.Length > 0),
+            "siege map matches network roster and picker");
+        var objectives = campaign.GetProperty("objective");
+        var main = campaign.GetProperty("main");
+        string[] stages = ["defense", "towers", "countdown", "siege"];
+        var rules = stages.Select(stage => objectives.GetProperty(stage).GetString())
+            .Concat([main[1].GetString(), main[2].GetString()]);
+        Check(campaign.GetProperty("director").GetProperty("lanes").GetArrayLength() == 8 &&
+            release.Brief!.Rules == string.Join(". ", rules) + ".", "siege brief matches campaign stages");
+        if (release.Version == "0.5.1")
+            Check(campaign.GetProperty("combat").GetProperty("nativeWeapons").GetBoolean() &&
+                campaign.GetProperty("fortifications").GetProperty("types").EnumerateObject()
+                    .All(tower => tower.Value.GetProperty("weapons").GetArrayLength() > 0),
+                "Bastion 0.5.1 enemy and tower attacks");
+    }
+
     public static void Run()
     {
         string catalog = Path.Combine(AppContext.BaseDirectory, "Maps");
         var projects = MapReleases.Catalog(File.ReadAllBytes(Path.Combine(catalog, "catalog.json")));
+        var bastion = projects.Single(p => p.Id == "StarfallBastion");
+        Check(bastion.Kind == "realtime" && MapReleases.Search(projects, "Бастион", true).Contains(bastion),
+            "Bastion is a downloadable realtime map");
         MapProject[] search = [new("IcePass","Ледяной перевал","adventure"),
             new("Green","Зелёный лес","adventure"), new("Castle","Замок","realtime")];
         Check(MapReleases.Search(search, "  ПЕРЕВ  лед ", false).Single() == search[0], "search title by fragments");
@@ -31,6 +108,12 @@ internal static class MapLibraryTests
         foreach (var project in projects)
         {
             var history = MapReleases.History(project, File.ReadAllBytes(Path.Combine(catalog, project.Id, "versions.json")));
+            if (project == bastion)
+            {
+                CheckBattleLibrary(catalog,project,history);
+                Check(history.Select(r => r.Version).SequenceEqual(["0.5.1", "0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"]),
+                    "complete Bastion release history, newest first");
+            }
             foreach (var revision in history)
             {
                 var payload = File.ReadAllBytes(Path.Combine(catalog, revision.File(project)));
@@ -59,9 +142,7 @@ internal static class MapLibraryTests
                 }
                 else
                 {
-                    using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(payload));
-                    if (project.Id == "StarfallBastion" && revision.Version == "0.1.0")
-                        Check(revision.Image != null, "Bastion preview present");
+                    using var archive = new ZipArchive(new MemoryStream(payload));
                     if (revision.Image is { } image)
                     {
                         var png = File.ReadAllBytes(Path.Combine(catalog,project.Id,revision.Version,ArenaImage.FileName));
@@ -77,12 +158,15 @@ internal static class MapLibraryTests
                         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png));
                         Reject(() => (image with { Sha256 = hash }).Verify(png), "arena preview pixel limit");
                     }
-                    using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
-                    Check(revision.Brief != null && revision.Brief.Rules == document.RootElement.GetProperty("guide").GetString() &&
-                        revision.Brief.Objective.TrimEnd('.') == document.RootElement.GetProperty("objective").GetString()!.TrimEnd('.'),
+                    var scenario = ReadJson(archive, "scenario.json");
+                    Check(revision.Brief != null &&
+                        revision.Brief.Objective.TrimEnd('.') == scenario.GetProperty("objective").GetString()!.TrimEnd('.') &&
+                        (scenario.TryGetProperty("siege", out var siege) && siege.GetBoolean() ||
+                            revision.Brief.Rules == scenario.GetProperty("guide").GetString()),
                         "catalog realtime brief matches published scenario");
-                    Check(document.RootElement.GetProperty("version").GetString() == revision.Version &&
-                        document.RootElement.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
+                    Check(scenario.GetProperty("version").GetString() == revision.Version &&
+                        scenario.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
+                    if (project == bastion) CheckBastion(archive, scenario, revision);
                 }
                 payload[0] ^= 1;
                 try { revision.Verify(payload); throw new Exception("accepted tampered map"); }

@@ -12,7 +12,7 @@ public partial class MainWindow
 {
     private const string MapExtension = ".asterwyld";
     private const string LegacyMapExtension = ".runehall";
-    private const string OpenMapFilter = $"Карты Asterwyld (*{MapExtension}, *{LegacyMapExtension})|*{MapExtension};*{LegacyMapExtension}";
+    private const string OpenMapFilter = $"Карты Asterwyld (*{MapExtension}, *{LegacyMapExtension}, *.zip)|*{MapExtension};*{LegacyMapExtension};*.zip";
     private const string SaveMapFilter = $"Карты Asterwyld (*{MapExtension})|*{MapExtension}";
 
     private void LoadAdventure()
@@ -25,6 +25,17 @@ public partial class MainWindow
         try
         {
             var extension = Path.GetExtension(dialog.FileName);
+            if (extension.Equals(".zip",StringComparison.OrdinalIgnoreCase))
+            {
+                using var source = File.OpenRead(dialog.FileName);
+                var match = Bastion.History.FirstOrDefault(r => r.Bytes == source.Length)
+                    ?? throw new RuleError("Выберите опубликованный архив «Бастиона Зорепада».");
+                var bytes = new byte[match.Bytes];
+                source.ReadExactly(bytes);
+                library.InstallBattle(match,bytes);
+                SelectInstalledBattle(match);
+                return;
+            }
             if (!extension.Equals(MapExtension, StringComparison.OrdinalIgnoreCase) &&
                 !extension.Equals(LegacyMapExtension, StringComparison.OrdinalIgnoreCase))
                 throw new RuleError($"Выберите файл с расширением {MapExtension} или {LegacyMapExtension}.");

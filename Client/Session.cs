@@ -79,6 +79,11 @@ public partial class MainWindow
         var session = generation;
         var board = await RawSend(cmd);
         if (board == null || local || session != generation) return board;
+        if (board.Game == "bastion")
+        {
+            if (online == null || state?.Game != "bastion") throw new InvalidDataException();
+            return board;
+        }
         return await current.Resolve(board, AskForMap, RawSend);
     }
 
@@ -121,7 +126,7 @@ public partial class MainWindow
         finally { polling = false; }
     }
 
-    private async void Act(string action, int value = 0, MapEntry? replacement = null)
+    private async void Act(string action, int value = 0, MapEntry? replacement = null, Guid target = default)
     {
         if (playingAction || state is not { } before) return;
         int session = generation;
@@ -130,7 +135,15 @@ public partial class MainWindow
         try
         {
             Board? next;
-            try { next = await Send(new Command(action, before.Revision, value, replacement == null ? null : MapGame, replacement?.Map)); }
+            try { next = await Send(new Command(action, before.Revision, value, replacement == null ? null : MapGame, replacement?.Map) { Target = target }); }
+            catch (RuleError e) when (e.Status == 409 && action == "dismiss" && session == generation)
+            {
+                next = await Send(new Command("poll",0));
+                if (session != generation) return;
+                if (next?.Lineup != null && next.Lineup.Revision == before.Lineup?.Revision &&
+                    next.Members.Skip(1).Any(m => m.Id == target))
+                    next = await Send(new Command(action,next.Revision) { Target = target });
+            }
             catch (RuleError e) when (e.Status == 409 && action == "ready" && session == generation)
             {
                 next = await Send(new Command("poll", 0));
@@ -159,6 +172,8 @@ public partial class MainWindow
 
     private async Task Disconnect()
     {
+        CloseBattle();
+        if (online != null) online.BattleReceived -= ReceiveBattle;
         timer.Stop();
         generation++;
         var network = online;
@@ -210,6 +225,7 @@ public partial class MainWindow
         if (closing) return;
         if (Hosting && state?.Members.Length > 1 && !ConfirmClose()) { args.Cancel = true; return; }
         closing = true;
+        CloseBattle();
         if (state == null) return;
         args.Cancel = true;
         IsEnabled = false;
@@ -280,6 +296,19 @@ public partial class MainWindow
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (battle != null)
+        {
+            if (e.Key is Key.Escape or Key.F11)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                {
+                    if (e.Key == Key.F11) ToggleScreen();
+                    else battle.MenuKey();
+                }
+            }
+            return;
+        }
         if (e.Key == Key.Escape && ArenaZoom.Visibility == Visibility.Visible)
         {
             CloseArena(sender,e);

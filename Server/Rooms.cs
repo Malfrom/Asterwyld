@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Asterwyld;
 
-public sealed class Rooms(TimeProvider clock)
+public sealed class Rooms(TimeProvider clock, bool allowBastion = false, string? bastionVersion = null)
 {
     private readonly Dictionary<string, Room> rooms = new();
     private readonly Dictionary<string, (Room Room, Player Player)> sessions = new();
@@ -22,11 +22,12 @@ public sealed class Rooms(TimeProvider clock)
             if (entry.Code is null)
             {
                 if (rooms.Count >= 1000) throw new RuleError("Сервер заполнен.");
-                var map = PrepareMap(entry.Game, entry.Map);
+                var game = SelectGame(entry.Game, allowBastion, 1);
+                var map = PrepareMap(game.Id, entry.Map);
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, map);
+                rooms[code] = room = new Room(code, game, map, allowBastion, allowBastion && bastionVersion == "0.5.1");
             }
             else
             {
@@ -35,7 +36,7 @@ public sealed class Rooms(TimeProvider clock)
                     throw new RuleError("Комната не найдена. Проверьте код и адрес сервера.");
                 room = found;
                 if (room.Phase != "lobby") throw new RuleError("Игра уже началась. Дождитесь возврата в лобби.");
-                if (room.Players.Count >= Catalog.Limit) throw new RuleError("В комнате нет свободных мест.");
+                if (room.Players.Count >= room.Selected.Maximum) throw new RuleError("В комнате нет свободных мест.");
                 if (room.Players.Any(p => name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))
                     throw new RuleError("Это имя уже занято в комнате.");
             }
@@ -47,9 +48,23 @@ public sealed class Rooms(TimeProvider clock)
         }
     }
 
-    private static AdventureMap PrepareMap(string? game, AdventureMap? map)
+    private static Game SelectGame(string? id, bool allowBastion, int playerCount)
     {
-        if (Catalog.Find(game) == null) throw new RuleError("Этот режим недоступен. Выберите карту.");
+        var game = Catalog.Find(id) ?? throw new RuleError("Этот режим недоступен. Выберите карту.");
+        if (game.Id == "bastion" && !allowBastion)
+            throw new RuleError("Бастион Зорепада доступен в одиночной игре и в комнатах Epic Online Services.");
+        if (playerCount > game.Maximum)
+            throw new RuleError($"В игре «{game.Title}» могут участвовать до {game.Maximum} игроков.");
+        return game;
+    }
+
+    private static AdventureMap? PrepareMap(string game, AdventureMap? map)
+    {
+        if (game == "bastion")
+        {
+            if (map != null) throw new RuleError("Для этой игры карта не нужна.");
+            return null;
+        }
         if (map == null) throw new RuleError("Выберите карту для игры.");
         map.Validate();
         return map with { Rows = [.. map.Rows] };
@@ -78,6 +93,14 @@ public sealed class Rooms(TimeProvider clock)
             if (command.Action != "poll")
             {
                 if (room.Revision != command.Revision) throw new RuleError("Состояние изменилось. Повторите действие.", 409);
+                if (command.Action == "dismiss")
+                {
+                    if (!room.InBattle || room.Players[0] != player || command.Target == Guid.Empty ||
+                        room.Players.Skip(1).FirstOrDefault(p => p.Id == command.Target) is not { } target)
+                        throw new RuleError("Сейчас исключить этого участника нельзя.");
+                    Remove(room, target);
+                    return room.Snapshot();
+                }
                 room.Apply(player, command);
                 room.Revision++;
             }
@@ -116,41 +139,51 @@ public sealed class Rooms(TimeProvider clock)
         public Guid Id { get; } = Guid.NewGuid();
         public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         public string Name { get; } = name;
+        public string Hero { get; set; } = Catalog.DefaultHero;
         public bool Ready { get; set; }
         public DateTimeOffset Seen { get; set; } = seen;
     }
 
-    private sealed class Room(string code, AdventureMap initialMap)
+    private sealed class Room(string code, Game game, AdventureMap? initialMap, bool allowBastion,
+        bool persistentBattle)
     {
         public string Code { get; } = code;
         public List<Player> Players { get; } = [];
         public int Revision;
         public string Phase = "lobby";
-        private AdventureMap map = initialMap;
-        private int position = initialMap.StartIndex();
+        public Game Selected { get; private set; } = game;
+        private AdventureMap? map = initialMap;
+        private int position = initialMap?.StartIndex() ?? 0;
         private readonly SortedSet<int> cleared = [];
         private string message = "";
         private int turn, remaining;
 
-        // Protocol 2 clients expect twelve zeroes in Cards for map sessions.
-        public Board Snapshot() => new(Code, Revision, "adventure",
-            Players.Select(p => new Member(p.Id, p.Name, p.Ready)).ToArray(),
+        private BattleLineup? lineup;
+        public bool InBattle => lineup != null && Phase == "play" && Selected.Id == "bastion";
+        private Member[] Members() => Players.Select(p => new Member(p.Id, p.Name, p.Ready, p.Hero)).ToArray();
+
+        public Board Snapshot() => new(Code, Revision, Selected.Id, Members(),
             Phase, turn, new int[12], remaining, message,
-            map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
+            map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared))
+        {
+            Lineup = lineup == null ? null : lineup with { Members = [.. lineup.Members] }
+        };
 
         public void OnDeparture(Player player)
         {
+            if (InBattle && player.Id != lineup!.Members[0].Id) return;
             if (Phase != "lobby")
                 Reset(Phase == "end" ? message : $"{player.Name} покинул комнату. Партия прервана.");
         }
 
         private void Reset(string note)
         {
+            lineup = null;
             message = note;
             Phase = "lobby";
             foreach (var p in Players) p.Ready = false;
             turn = remaining = 0;
-            position = map.StartIndex();
+            position = map?.StartIndex() ?? 0;
             cleared.Clear();
         }
 
@@ -160,22 +193,36 @@ public sealed class Rooms(TimeProvider clock)
             switch (command.Action)
             {
                 case "choose" when host && Phase == "lobby":
-                    map = PrepareMap(command.Game, command.Map);
-                    Reset("Карта выбрана. Подтвердите готовность.");
+                    var next = SelectGame(command.Game, allowBastion, Players.Count);
+                    map = PrepareMap(next.Id, command.Map);
+                    Selected = next;
+                    Reset(map == null ? "Игра выбрана. Подтвердите готовность." : "Карта выбрана. Подтвердите готовность.");
+                    break;
+                case "hero" when Phase == "lobby" && Selected.Id == "bastion":
+                    if (command.Value < 0 || command.Value >= Catalog.Heroes.Count)
+                        throw new RuleError("Выберите героя из списка.");
+                    var hero = Catalog.Heroes[command.Value];
+                    if (player.Hero != hero)
+                    {
+                        player.Hero = hero;
+                        player.Ready = false;
+                    }
                     break;
                 case "ready" when !host && Phase == "lobby":
                     player.Ready = !player.Ready;
                     break;
                 case "start" when host && Phase == "lobby":
+                    if (Players.Count < Selected.Minimum) throw new RuleError("Пригласите ещё одного игрока.");
                     if (Players.Skip(1).Any(p => !p.Ready)) throw new RuleError("Дождитесь готовности всех участников.");
                     Reset("");
                     Phase = "play";
-                    remaining = map.Moves;
+                    if (map != null) remaining = map.Moves;
+                    else if (persistentBattle) lineup = new(Revision + 1, Members());
                     break;
                 case "back" when host && Phase != "lobby":
                     Reset("");
                     break;
-                case "move" when Phase == "play" && Players[turn] == player:
+                case "move" when Phase == "play" && map != null && Players[turn] == player:
                     Walk(map, command.Value);
                     break;
                 default: throw new RuleError("Сейчас это действие недоступно.");
