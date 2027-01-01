@@ -238,6 +238,13 @@ public partial class MainWindow
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && ArenaZoom.Visibility == Visibility.Visible)
+        {
+            CloseArena(sender,e);
+            PlayClick();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && Keyboard.FocusedElement is System.Windows.Controls.ComboBox { IsDropDownOpen: true })
             return;
         if (e.Key == Key.Escape && SoundPanel.IsVisible)

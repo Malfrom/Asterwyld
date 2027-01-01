@@ -102,7 +102,7 @@ public partial class MainWindow
         void Browse()
         {
             if (commit == null) return;
-            PreviewCard.Visibility = Visibility.Collapsed;
+            HidePreview();
             help.Text = searchHelp;
             filters.Visibility = Visibility.Visible;
             list.Children.Clear();
@@ -159,7 +159,7 @@ public partial class MainWindow
             list.Children.Add(footer);
             void SelectRelease()
             {
-                PreviewCard.Visibility = Visibility.Collapsed;
+                HidePreview();
                 actions.Children.Clear();
                 footer.Children.Clear();
                 if (picker.SelectedIndex < 0) return;
@@ -167,7 +167,10 @@ public partial class MainWindow
                 if (release.Preview is { } preview)
                     actions.Children.Add(PreviewButton(() => ShowPreview(preview.ToMap(map,release.Version))));
                 else if (release.Brief is { } brief)
-                    actions.Children.Add(PreviewButton(() => ShowSummary(map.Title,release.Version,brief,false)));
+                    actions.Children.Add(PreviewButton(() => {
+                        ShowSummary(map.Title,release.Version,brief,false);
+                        if (release.Image != null) _ = ShowArena(commit,map,release);
+                    }));
                 else
                     actions.Children.Add(Text("Нет превью",16,Dim));
                 if (map.CanDownload)

@@ -60,6 +60,23 @@ internal static class MapLibraryTests
                 else
                 {
                     using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(payload));
+                    if (project.Id == "StarfallBastion" && revision.Version == "0.1.0")
+                        Check(revision.Image != null, "Bastion preview present");
+                    if (revision.Image is { } image)
+                    {
+                        var png = File.ReadAllBytes(Path.Combine(catalog,project.Id,revision.Version,ArenaImage.FileName));
+                        image.Verify(png);
+                        using var arena = archive.GetEntry("arena.png")!.Open();
+                        using var original = new MemoryStream();
+                        arena.CopyTo(original);
+                        Check(original.ToArray().SequenceEqual(png), "arena preview matches archived artwork");
+                        Reject(() => (image with { Bytes = 5 * 1024 * 1024 }).Verify(png), "arena preview size limit");
+                        png[^1] ^= 1;
+                        Reject(() => image.Verify(png), "arena preview wrong digest");
+                        png[16] = 127;
+                        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png));
+                        Reject(() => (image with { Sha256 = hash }).Verify(png), "arena preview pixel limit");
+                    }
                     using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
                     Check(revision.Brief != null && revision.Brief.Rules == document.RootElement.GetProperty("guide").GetString() &&
                         revision.Brief.Objective.TrimEnd('.') == document.RootElement.GetProperty("objective").GetString()!.TrimEnd('.'),

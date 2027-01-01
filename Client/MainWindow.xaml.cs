@@ -89,7 +89,7 @@ public partial class MainWindow : Window
 
     private void Begin(string? title = null)
     {
-        PreviewCard.Visibility = Visibility.Collapsed;
+        HidePreview();
         updateRows.Clear();
         Body.Children.Clear();
         Notice.Text = "";

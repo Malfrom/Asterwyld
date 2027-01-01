@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -22,8 +23,26 @@ public sealed record FieldPreview(string[] Rows, int Goal, int Moves, int TrapCo
     }
 }
 
+public sealed record ArenaImage(int Bytes, string Sha256)
+{
+    public const string FileName = "preview.png";
+    public bool Valid() => Bytes is >= 33 and <= 4 * 1024 * 1024 &&
+        Sha256 is { Length: 64 } && Sha256.All(char.IsAsciiHexDigit);
+
+    public void Verify(byte[] data)
+    {
+        // Bound both the response and decoded pixel count before opening it in WPF.
+        ReadOnlySpan<byte> header = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82];
+        if (!Valid() || data.Length != Bytes || !data.AsSpan().StartsWith(header) ||
+            BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(16)) is 0 or > 2048 ||
+            BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(20)) is 0 or > 2048 ||
+            !Convert.ToHexString(SHA256.HashData(data)).Equals(Sha256,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Проверьте изображение карты.");
+    }
+}
+
 public sealed record MapRelease(string Version, int Bytes, string Sha256, MapTrack? Track = null,
-    FieldPreview? Preview = null, MapSummary? Brief = null)
+    FieldPreview? Preview = null, MapSummary? Brief = null, ArenaImage? Image = null)
 {
     public string File(MapProject project) => $"{project.Id}/{Version}/" +
         (project.Kind == "adventure" ? "level.asterwyld" : "map.zip");
@@ -96,6 +115,8 @@ public static class MapReleases
             throw new InvalidDataException();
         foreach (var release in list)
         {
+            if (release.Image != null && (release.Brief == null || !release.Image.Valid()))
+                throw new InvalidDataException();
             if (release.Preview != null)
             {
                 if (!project.CanDownload) throw new InvalidDataException();
@@ -147,19 +168,37 @@ public static class MapReleases
             baseline => ReadLevel(commit,project,baseline,token));
     }
 
+    public static async Task<byte[]> ReadImage(string commit, MapProject project, MapRelease release, CancellationToken token)
+    {
+        if (project.Kind != "realtime" || release.Image is not { } image || !image.Valid())
+            throw new InvalidDataException();
+        var data = await ReadAsset(commit,project,release,ArenaImage.FileName,image.Bytes,token);
+        image.Verify(data);
+        return data;
+    }
+
+    private static async Task<byte[]> ReadAsset(string commit, MapProject project, MapRelease release,
+        string file, int size, CancellationToken token)
+    {
+        if (commit.Length != 40 || !commit.All(char.IsAsciiHexDigit) ||
+            !ValidId(project.Id) || !AdventureMap.ValidVersion(release.Version)) throw new InvalidDataException();
+        var url = $"https://raw.githubusercontent.com/Malfrom/Asterwyld/{commit}/Maps/{project.Id}/{release.Version}/{file}";
+        using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is long length && length != size)
+            throw new InvalidDataException("Неверный размер файла.");
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        var data = new byte[size];
+        await input.ReadExactlyAsync(data, token);
+        if (await input.ReadAsync(new byte[1], token) != 0) throw new InvalidDataException();
+        return data;
+    }
+
     public static async Task<AdventureMap> Download(string commit, MapProject project, MapRelease release, CancellationToken token)
     {
         var map = await ReadLevel(commit,project,release,token);
         if (map.Track == null) return map;
-        var url = $"https://raw.githubusercontent.com/Malfrom/Asterwyld/{commit}/Maps/{project.Id}/{release.Version}/{MapTrack.FileName}";
-        using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is long length && length != map.Track.Bytes)
-            throw new InvalidDataException("Неверный размер музыки.");
-        await using var input = await response.Content.ReadAsStreamAsync(token);
-        var data = new byte[map.Track.Bytes];
-        await input.ReadExactlyAsync(data, token);
-        if (await input.ReadAsync(new byte[1], token) != 0) throw new InvalidDataException();
+        var data = await ReadAsset(commit,project,release,MapTrack.FileName,map.Track.Bytes,token);
         map.Track.Verify(data);
         return map with { AudioData = data };
     }

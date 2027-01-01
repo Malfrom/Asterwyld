@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Asterwyld;
 
@@ -11,6 +12,76 @@ public partial class MainWindow
     private readonly string previewFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asterwyld", "preview.txt");
     private bool previewExpanded;
+    private CancellationTokenSource? arenaLoad;
+    private (string Hash, BitmapSource Picture)? lastArena;
+
+    private void HidePreview()
+    {
+        arenaLoad?.Cancel();
+        arenaLoad = null;
+        ArenaZoom.Visibility = Visibility.Collapsed;
+        MenuLayer.IsEnabled = true;
+        ArenaPicture.Source = null;
+        ArenaPanel.Visibility = Visibility.Collapsed;
+        PreviewCard.Visibility = Visibility.Collapsed;
+    }
+
+    private async Task ShowArena(string commit, MapProject map, MapRelease release)
+    {
+        var image = release.Image!;
+        ArenaPanel.Visibility = Visibility.Visible;
+        ArenaStatus.Text = "Загружаем изображение карты…";
+        ArenaStatus.Visibility = Visibility.Visible;
+        ArenaButton.Visibility = Visibility.Collapsed;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(mapLifetime.Token);
+        request.CancelAfter(TimeSpan.FromSeconds(25));
+        arenaLoad = request;
+        try
+        {
+            BitmapSource picture;
+            if (lastArena is { } cached && cached.Hash == image.Sha256)
+                picture = cached.Picture;
+            else
+            {
+                var bytes = await MapReleases.ReadImage(commit,map,release,request.Token);
+                picture = await Task.Run(() =>
+                {
+                    using var stream = new MemoryStream(bytes, writable:false);
+                    var source = new PngBitmapDecoder(stream,BitmapCreateOptions.IgnoreColorProfile,
+                        BitmapCacheOption.OnLoad).Frames[0];
+                    source.Freeze();
+                    return source;
+                },request.Token);
+            }
+            if (arenaLoad != request) return;
+            lastArena = (image.Sha256,picture);
+            ArenaPicture.Source = picture;
+            ArenaStatus.Visibility = Visibility.Collapsed;
+            ArenaButton.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex) when (MapError(ex) || ex is FileFormatException or NotSupportedException or
+            ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            if (arenaLoad == request)
+                ArenaStatus.Text = "Изображение недоступно. Сверните и откройте превью, чтобы попробовать снова.";
+        }
+        finally { if (arenaLoad == request) arenaLoad = null; }
+    }
+
+    private void OpenArena(object sender, RoutedEventArgs e)
+    {
+        if (ArenaPicture.Source == null) return;
+        ArenaZoom.Visibility = Visibility.Visible;
+        MenuLayer.IsEnabled = false;
+        ArenaClose.Focus();
+    }
+
+    private void CloseArena(object sender, RoutedEventArgs e)
+    {
+        ArenaZoom.Visibility = Visibility.Collapsed;
+        MenuLayer.IsEnabled = true;
+        ArenaButton.Focus();
+    }
 
     private bool LoadPreviewPreference()
     {
@@ -36,7 +107,7 @@ public partial class MainWindow
         {
             button.Content = previewExpanded ? "Свернуть превью" : "Показать превью";
             if (previewExpanded) show();
-            else PreviewCard.Visibility = Visibility.Collapsed;
+            else HidePreview();
         }
 
         void Toggle()
