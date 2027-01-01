@@ -6,7 +6,7 @@ const read=k=>JSON.parse(readFileSync(new URL('../../../Asterwyld-Map-StarfallBa
 const roster=read('roster')
 assert.equal(roster.selectable.length,25)
 assert.equal(new Set(roster.selectable).size,25)
-assert.equal(Object.keys(roster.heroes).length,28)
+assert.equal(Object.keys(roster.heroes).length,29)
 const kit=createChampions(roster)
 function scene(kind,level=1){
   const h=kit.init({id:'hero',x:0,y:0,kind,level,bonuses:{str:75,agi:75,int:75}})

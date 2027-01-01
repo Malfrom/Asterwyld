@@ -36,7 +36,7 @@ export async function start(scenario){
  // The legacy UI installs a shared click listener before the map is read.
  document.querySelectorAll('link[href="style.css"]').forEach(v=>v.disabled=true)
  stage.className='siege'
- stage.innerHTML='<section id="landing"><div class="top"><img src="star.svg"> ASTERWYLD <span>БАСТИОН ЗОРЕПАДА　·　0.4.0</span><button id="full">⛶</button></div><div class="picker"><div><h1>Выберите героя</h1><div id="roster"></div></div><aside><div id="face"></div><h2 id="hero"></h2><p id="desc"></p><div id="preview"></div><div id="session"><div class="row"><input id="alias" maxlength="24" placeholder="Имя игрока" value="Странник"><select id="difficulty"></select></div><button id="solo" class="primary">Начать поход</button><div class="row"><button id="create">Создать</button><input id="ticket" maxlength="6" placeholder="Код"><button id="join">Войти</button></div></div><div id="party" hidden><div id="members"></div><div class="row"><button id="code"></button><button id="launch" class="primary">Начать</button><button id="leave">Выйти</button></div></div></aside></div></section>'+
+ stage.innerHTML='<section id="landing"><div class="top"><img src="star.svg"> ASTERWYLD <span>БАСТИОН ЗОРЕПАДА　·　0.5.0</span><button id="full">⛶</button></div><div class="picker"><div><h1>Выберите героя</h1><div id="roster"></div></div><aside><div id="face"></div><h2 id="hero"></h2><p id="desc"></p><div id="preview"></div><div id="session"><div class="row"><input id="alias" maxlength="24" placeholder="Имя игрока" value="Странник"><select id="difficulty"></select></div><button id="solo" class="primary">Начать поход</button><div class="row"><button id="create">Создать</button><input id="ticket" maxlength="6" placeholder="Код"><button id="join">Войти</button></div></div><div id="party" hidden><div id="members"></div><div class="row"><button id="code"></button><button id="launch" class="primary">Начать</button><button id="leave">Выйти</button></div></div></aside></div></section>'+
  '<section id="arena" hidden><canvas id="scene" width="1280" height="720"></canvas><div id="head"><div class="brand"><img src="star.svg"><div><b>Сердце Зорепада</b><div class="meter"><i id="core"></i></div><small id="integrity"></small></div></div><button id="task"></button><div class="headend"><span id="clock"></span><button id="speed">×1</button><button id="quiet">♫</button><button id="menu">☰</button></div></div><div id="partyBar"></div><div id="alert"></div><div id="context"></div><div id="tray"><canvas id="mini" width="180" height="280"></canvas><button id="self"></button><div class="details"><b id="name"></b><div class="meter"><i id="hp"></i><span id="health"></span></div><div class="meter"><i id="mp"></i><span id="mana"></span></div><div class="meter xp"><i id="xp"></i></div><small id="stats"></small></div><div id="abilities"><div class="row"><span id="points"></span><button id="book">Умения</button><button id="auto"></button></div><div id="spells"></div></div><div id="storage"><button id="shop"></button><div id="bag"></div></div></div></section>'+
  '<section id="overlay" hidden><div id="panel"><div class="row heading"><h2 id="caption"></h2><button id="close">×</button></div><div id="content"></div></div></section><div id="tip" hidden></div><div id="flash" hidden></div>'
  const view=createView($('scene'),$('mini'),map,r,g)
@@ -282,7 +282,7 @@ export async function start(scenario){
     group.append(field,btn('Задать уровень · 5–999',()=>{if(field.reportValidity()&&act({type:'challengeLevel',level:field.valueAsNumber}))hide()}))
     box.append(group)
    }
-   if(map.practice&&solo()&&!s.practice)box.append(btn('Тренировка · получить 1 млрд золота',()=>{act({type:'practice'});hide()}))
+   if(map.practice&&solo()&&!s.practice&&!s.draft?.training)box.append(btn('Тренировка · получить 1 млрд золота',()=>{act({type:'practice'});hide()}))
    if(!s.draft&&s.time<10){
     box.append(node('p','','Выбор сложности заново начинает бой. Доступно в первые 10 секунд.'))
     const levels=node('div','row')
@@ -290,6 +290,7 @@ export async function start(scenario){
     box.append(levels)
    }
   }
+  if(s.draft?.training&&h.gold!==map.practice.gold)box.append(btn('Тренировка · восстановить 1 млрд золота',()=>{act({type:'practice'});hide()}))
   if(h.formReady)box.append(btn('Принять новую форму',()=>{act({type:'transform'});hide()}))
   if(h.reserve||h.reserveKind)box.append(btn('Сменить героя · '+r.heroes[h.reserve?.kind??h.reserveKind].name,()=>{act({type:'switch'});hide()}))
   else if(s.draft)draft.menu(box,s,h)

@@ -56,6 +56,11 @@ export function draftUI({stage,r,g,map,node,btn,portrait,tooltip,lead,act,exit,h
   const head=node('div','row'),subtitle=node('small','')
   const active=s.heroes.filter(a=>!a.departed)
   head.append(subtitle)
+  if(lead()&&!d.mode&&map.practice?.shared){
+   const training=btn('Тренировка с золотом',()=>act({type:'training'}))
+   training.title='Для всего отряда. Герои могут повторяться. Каждый может взять миллиард золота.'
+   head.append(training)
+  }
   if(manage&&lead()&&active.length>1)head.append(btn('Исключить игрока',manage))
   head.append(btn('Выйти',exit))
   root.replaceChildren(head)
@@ -91,7 +96,7 @@ export function draftUI({stage,r,g,map,node,btn,portrait,tooltip,lead,act,exit,h
   }
   const p=d.picks[h.index],second=p.kind&&d.mode==='double'&&!p.reserve
   const done=p.kind&&!second
-  subtitle.textContent=title+'　·　'+modes[d.mode][0]
+  subtitle.textContent=title+'　·　'+(d.training?'Тренировка с золотом · с повторами':modes[d.mode][0])
   root.append(node('h1','',done?'Ожидаем отряд':second?'Выберите запасного героя':'Выберите героя'))
   root.append(node('p','',done?'Когда все будут готовы, начнётся оборона.':second?'Нажмите один раз на портрет другого героя. Инвентарь у них общий.':'Дважды нажмите на портрет. Начальный запас — '+gold(g.start.manualGold)+'.'))
   const row=node('div','row'),cards=node('div','cards'),side=node('div','squad')
@@ -106,6 +111,7 @@ export function draftUI({stage,r,g,map,node,btn,portrait,tooltip,lead,act,exit,h
    side.append(member)
   }
   if(!done&&d.mode!=='double')side.append(btn('Случайный · '+gold(g.start.randomGold),()=>send('random'),'primary'))
+  if(!done&&d.training)side.append(btn(label(cfg.practice)+' · 1 млрд золота',()=>act({type:'practice'})))
   function preview(k){
    name.textContent=r.heroes[k].name;info.textContent=r.heroes[k].description
    for(const [i,b] of [...cards.children].entries())b.classList.toggle('chosen',pool[i]===k)

@@ -73,7 +73,7 @@ assert.equal(createOrders({}, {}, {}),null)
  assert.equal(e.extraHp,75*r.rules.hpPerStr)
  assert.equal(e.mana,75*r.rules.manaPerInt)
  assert.equal(e.extraDamage,75*r.rules.attackPerPoint)
- assert.equal(e.skills,undefined)
+ assert.deepEqual(e.skills,['AUdc'])
  d.signal(schedule,'destroy',{id:lanes[1].source})
  orders.event(elites[1])
  assert.equal(created.length,1)
@@ -88,9 +88,9 @@ assert.equal(createOrders({}, {}, {}),null)
  const c=createCampaign(map,r,g,players,'extreme1')
  const h=c.state.heroes[0],point=reg(lanes[0].region)
  const go=()=>c.command(h.id,{type:'go',...point})
- for(let i=0;i<145;i++)c.step(.05)
+ for(let i=0;i<100;i++)c.step(.05)
  assert(go())
- for(let i=145;i<299;i++)c.step(.05)
+ for(let i=100;i<299;i++)c.step(.05)
  assert(h.hp>0)
  assert.deepEqual({x:h.x,y:h.y},point)
  c.step(.05)
@@ -106,13 +106,53 @@ assert.equal(createOrders({}, {}, {}),null)
  const elite=c.state.enemies.find(e=>e.skillAttempts)
  assert(elite)
  assert.equal(elite.maxHp,map.types[elite.kind].hp+75*r.rules.hpPerStr)
- assert.deepEqual(elite.traits.map(t=>t.id),map.types[elite.kind].skills)
+ assert.deepEqual(elite.traits.map(t=>t.id),['AUdc'])
+ assert.equal(elite.pulse,null)
 }
 {
  const schedule=d.createState({mode:'extreme4',slots:8}),s={heroes:[],summons:[],enemies:[]},created=[]
  const orders=createOrders(map,s,{schedule,reg,stats:r.rules,spawn:(kind,p,u)=>created.push(u)})
- for(const f of map.director.families)orders.event({type:'elite',kind:f.elite,region:lanes[0].region,lane:lanes[0].id,
-  level:7,tier:4,attributes:300,skills:f.skills,target:11,owner:11})
- assert.deepEqual(created.map(u=>u.ranks),[{AUdc:3,A018:3},{AOhw:4},{},{A02X:3}])
+ for(const [tier,level] of [[1,1],[2,2],[3,4],[4,7]]){
+  for(const f of map.director.families)orders.event({type:'elite',kind:f.elite,region:lanes[0].region,lane:lanes[0].id,
+   level,tier,attributes:75*tier,skills:f.skills,target:11,owner:11})
+  const rank=[1,1,2,3][tier-1]
+  assert.deepEqual(created.map(u=>u.ranks),[
+   tier===1?{AUdc:1}:{AUdc:rank,A018:rank},{AOhw:tier===4?4:rank},{},{A02X:rank}])
+  for(const u of created){
+   assert.deepEqual(u.skills,Object.keys(u.ranks))
+   assert.equal(u.level,level)
+   assert.equal(u.maxMana,u.mana)
+   assert(u.interval>0&&u.interval<=2.3)
+   assert.equal(u.move,300+75*tier*r.rules.movePerAgi)
+   assert.equal(u.armor,r.rules.armorBase+75*tier*r.rules.armorPerAgi)
+  }
+  assert.deepEqual(map.director.families.map(f=>map.types[f.elite].damage),[0,0,0,0])
+  assert.deepEqual(created.map(u=>u.range),[100,128,128,100])
+  assert.equal(created[1].int,75*tier+3*(level-1))
+  assert.equal(created[1].extraDamage,created[1].int*r.rules.attackPerPoint)
+  assert.equal(created[3].mana,100+75*tier*r.rules.manaPerInt)
+  created.length=0
+ }
 }
-console.log('OK · rally, eight lane rectangles, overlapping source checks, towers and elite attributes')
+{
+ // A late challenge changes newly raised units, while preplaced commanders
+ // retain the initial difficulty recorded at setup.
+ const level=999,m=structuredClone(map),tasks=m.director.tasks
+ tasks.regular.after=.1
+ tasks.elite.after=.2
+ const wave=structuredClone(tasks.assault.actions.find(v=>v.type==='commanders'))
+ tasks.boot.actions.push({...wave,delay:.3})
+ const c=createCampaign(m,r,g,[{kind:'Udre',id:'p0',name:'А'}],'extreme4')
+ assert(c.command('p0',{type:'challengeLevel',level}))
+ for(let i=0;i<6;i++)c.step(.05)
+ const elite=c.state.enemies.find(e=>e.kind==='Uear')
+ assert.equal(elite.str,25*(level+2))
+ assert.equal(elite.damage,7+elite.str*r.rules.attackPerPoint*m.difficulty.damageScale)
+ assert.equal(elite.move,r.rules.maxMove)
+ for(const n of wave.data.ids){
+  const u=c.state.enemies.find(e=>e.kind===m.fixed[n].kind)
+  assert.equal(u.str,2600)
+  assert.equal(u.pulse,null)
+ }
+}
+console.log('OK · rally, eight lanes, 16 elite profiles, challenge scaling and fixed deployment')

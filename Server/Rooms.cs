@@ -29,7 +29,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
                 rooms[code] = room = new Room(code, game, deckRandom ?? Random.Shared, map, allowBastion,
-                    allowBastion && bastionVersion == "0.4.0");
+                    allowBastion && bastionVersion == "0.5.0");
             }
             else
             {

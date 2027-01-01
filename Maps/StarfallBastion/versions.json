@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.5.0",
+    "bytes": 6441703,
+    "sha256": "fad71fa4d4754213f1e7003eb3fcfbcb36032f805e4aa2d40a5049eea768940d"
+  },
+  {
     "version": "0.4.0",
     "bytes": 6438457,
     "sha256": "134c461663b74a3828b3a829e5e83be910a5c40779d9a9b07fe96d08cb4775e0"

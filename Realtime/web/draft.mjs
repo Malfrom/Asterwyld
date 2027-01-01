@@ -12,12 +12,13 @@ export function choosing(d,index){
 export function validDraft(d,n,r){
  const cfg=r.draft
  if(!cfg||!d||!Array.isArray(d.picks)||d.picks.length!==n||
+    d.training!==undefined&&(!cfg.practice||d.training!==true||d.mode!=='repeat')||
     (d.mode!==null||!d.waiting)&&!cfg.modes.includes(d.mode)||
     !Number.isFinite(d.left)||d.left<0||d.left>cfg.seconds||
     ![d.open,d.waiting,d.secret].every(v=>typeof v==='boolean'))return false
  const seen=new Set()
  return d.picks.every(p=>{
-  if(!p||![0,1,2].includes(p.flag)||p.kind!==null&&!r.selectable.includes(p.kind)||
+  if(!p||![0,1,2].includes(p.flag)||p.kind!==null&&!r.selectable.includes(p.kind)&&!(d.training&&p.kind===cfg.practice)||
      p.reserve!==null&&(!p.kind||d.mode!=='double'||!visibleRoster(r).includes(p.reserve)))return false
   for(const k of [p.kind,p.reserve]){
    if(!k||k===cfg.hidden||d.mode==='repeat')continue
@@ -52,7 +53,7 @@ export function createDraft(s,r,g,{make,remove,random=Math.random}){
   picks[i]={kind:null,reserve:null,flag:0}
   checkReady()
  }
- function grant(i,kind,flag=0,hidden=false){
+ function grant(i,kind,flag=0,hidden=false,practice=false){
   const p=picks[i],reserve=!!p.kind,old=s.heroes[i]
   if(old.departed)return false
   last.delete(i)
@@ -61,7 +62,7 @@ export function createDraft(s,r,g,{make,remove,random=Math.random}){
    old.reserve=make(i,kind,{reserve:true})
   }else{
    p.kind=kind;p.flag=flag
-   const h=make(i,kind,{random:flag===1})
+   const h=make(i,kind,{random:flag===1,practice})
    // Income clocks, wood and kill counters belong to the player.
    for(const k of ['lumber','score','kills','goodsKills','raids','spent','auto','food'])h[k]=old[k]
    h.goodsState.seconds=old.goodsState.seconds
@@ -136,5 +137,14 @@ export function createDraft(s,r,g,{make,remove,random=Math.random}){
    if(s.time+1e-7>=closeAt)d.open=false
   }
  }
- return {command,step,depart}
+ function training(h){
+  if(h.index||d.mode||!cfg.practice||!r.heroes[cfg.practice]||!mode('repeat'))return false
+  d.training=true
+  return true
+ }
+ function reinforce(h){
+  if(!d.training||picks[h.index].kind||h.reserve||h.departed||s.summons.some(u=>u.owner===h.id&&u.hp!==0))return false
+  return grant(h.index,cfg.practice,2,false,true)
+ }
+ return {command,step,depart,training,reinforce}
 }

@@ -55,7 +55,7 @@ internal sealed class BattleView : WebView2
                 "star.svg" => "image/svg+xml",
                 "main.js" or "ui.js" or "render.js" or "engine.mjs" or "battle.js" or "sound.mjs" or "cues.mjs" => "text/javascript",
                 "draft.mjs" or "draft-ui.mjs" or "encounters.mjs" or "navigation.mjs" or "vision.mjs" or "regions.mjs" or "rescue.mjs" or
-                "orders.mjs" or "commander.mjs" or "placements.mjs" or
+                "orders.mjs" or "commander.mjs" or "placements.mjs" or "combat.mjs" or
                 "siege-ui.mjs" or "campaign.mjs" or "champions.mjs" or "goods.mjs" or "siege-wire.mjs" or "tactics.mjs" or
                 "siege-view.mjs" or "director.mjs" or "abilities.mjs" or "forge.mjs" or "siege.mjs" or "portraits.mjs" => "text/javascript",
                 "music.mp3" => "audio/mpeg",
@@ -211,7 +211,7 @@ public partial class MainWindow
         view.Failed += () => Dispatcher.InvokeAsync(() => Fail("Игровое окно закрылось. Повторите запуск карты."));
         view.DismissRequested += id => Dispatcher.InvokeAsync(() =>
         {
-            if (view != battle || solo || Bastion.Version != "0.4.0" || online?.Hosting != true ||
+            if (view != battle || solo || Bastion.Version != Bastion.NetworkVersion || online?.Hosting != true ||
                 state is not { Game: "bastion", Phase: "play", Lineup: { } lineup } current ||
                 lineup.Revision != view.MatchRevision || current.Members[0].Id != me ||
                 !current.Members.Skip(1).Any(m => m.Id == id)) return;

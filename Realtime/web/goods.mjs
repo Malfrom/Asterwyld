@@ -70,10 +70,10 @@ export function createGoods(goods){
       ctx.stats?.(h)
     }
   }
-  function init(h,{difficulty=1,random=false,reserve=false}={}){
+  function init(h,{difficulty=1,random=false,reserve=false,practice=false}={}){
     const s=forge.create({gold:reserve?0:random?start.randomGold:start.manualGold})
-    if(!reserve)for(const id of start.starter)forge.pickup(s,id)
-    for(let i=0;i<(start.tomesByInitialDifficulty[difficulty]??1);i++)forge.pickup(s,start.tome)
+    if(!reserve&&!practice)for(const id of start.starter)forge.pickup(s,id)
+    if(!practice)for(let i=0;i<(start.tomesByInitialDifficulty[difficulty]??1);i++)forge.pickup(s,start.tome)
     h.goodsState={buffs:{},cooldowns:{},seconds:0,permanent:{},auras:[],burn:0}
     h.goodsKills=0;h.bonuses=initial()
     h.invulnerable=0;h.invisible=0;h.food=0
@@ -113,7 +113,7 @@ export function createGoods(goods){
       g.burn+=dt
       if(g.burn>=1){
         const n=Math.floor(g.burn);g.burn-=n
-        for(const e of ctx.enemies??[])if(e.hp>0 && distance(h,e)<=250)ctx.hit?.(h,e,n*h.bonuses.burn)
+        for(const e of ctx.enemies??[])if(e.hp>0 && distance(h,e)<=250)ctx.hit?.(h,e,n*h.bonuses.burn,false,'spell')
       }
     }
     for(const w of wards){

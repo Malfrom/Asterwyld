@@ -172,7 +172,9 @@ const receive=(s,players)=>unpack(s,players,map,roster,goods)
   assert.equal(flying.length,2*(Math.min(12,level+1)-1))
   const t=m.types.nrdr
   const damage=Math.min(t.damage,m.difficulty.damageCap+t.damage*m.difficulty.damageScale)
-  assert(Math.abs(flying[0].damage-damage*(1+level*.18))<1e-6)
+  const {dice,sides}=m.combat.types.nrdr
+  assert.deepEqual([dice,sides],[1,6])
+  assert(Math.abs(flying[0].damage-(damage*(1+level*.18)+3.5))<1e-6)
   const wire=frame(s)
   assert.equal(receive(wire,players).challenge,level)
   wire.challenge=1000;assert.equal(receive(wire,players),null)

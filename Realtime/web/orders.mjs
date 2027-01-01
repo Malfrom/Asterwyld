@@ -1,3 +1,5 @@
+import {learnSkills} from './placements.mjs'
+
 // Point orders are issued once. Local acquisition, taunts and later player
 // commands still take precedence over a unit's destination.
 const inside=(u,[left,bottom,right,top])=>u.x>=left&&u.x<=right&&u.y>=bottom&&u.y<=top
@@ -8,22 +10,25 @@ export function createOrders(map,s,{schedule,reg,spawn,command,stats}){
  if(!rules)return null
  const destinations=new WeakMap()
  function elite(v){
-  // Use the same attribute conversion as other scripted hero encounters.
-  // A requested skill may not be in the unit's learnable pool. Retain the
-  // attempts separately and let the tactics system read its actual skills.
-  const n=v.attributes
+  const n=v.attributes,level=v.level??1,t=map.types[v.kind],unit=rules.recruits?.[v.kind]
   const attempts=v.skills.map((skill,i)=>[skill,i<2?v.tier:1])
-  const ranks={}
-  let points=v.level??1
-  for(const [id,count] of attempts){
-   const skill=rules.training?.[id]
-   if(!skill||!map.types[v.kind].skills.includes(id))continue
-   const rank=Math.min(points,count,skill.levels,1+Math.floor(((v.level??1)-1)/skill.skip))
-   if(rank>0){ranks[id]=rank;points-=rank}
+  const canLearn=unit?.canLearn??t.skills
+  const ranks=learnSkills(map.trainingRules??rules.training,canLearn,level,attempts)
+  const skills=t.skills.filter(id=>!canLearn.includes(id)||ranks[id])
+  // The script sets the three attributes before raising the hero's level.
+  const [str,agi,int]=unit?unit.growth.map(rate=>n+Math.floor((level-1)*rate)):[n,n,n]
+  const attack={str,agi,int}[unit?.primary]??str
+  const mana=int*stats.manaPerInt+(unit?t.mana:0)
+  const profile=unit&&{
+   hero:true,pulse:null,maxMana:mana,manaRegen:unit.manaRegen+int*stats.regenPerInt,
+   armor:t.armor+stats.armorBase+agi*stats.armorPerAgi,range:t.range,
+   regen:t.regen+str*(stats.regenPerStr??0),
+   move:Math.min(stats.maxMove,t.move+agi*stats.movePerAgi),
+   interval:t.interval/Math.min(stats.maxSpeed,1+agi*stats.speedPerAgi)
   }
-  spawn(v.kind,reg(v.region),{owner:v.owner,target:v.target,boss:true,level:v.level??1,
-   str:n,agi:n,int:n,attributes:n,extraHp:n*stats.hpPerStr,extraDamage:n*stats.attackPerPoint,
-   mana:n*stats.manaPerInt,skillAttempts:attempts,ranks})
+  spawn(v.kind,reg(v.region),{owner:v.owner,target:v.target,boss:true,level,
+   str,agi,int,attributes:n,extraHp:str*stats.hpPerStr,extraDamage:attack*stats.attackPerPoint,
+   mana,skillAttempts:attempts,ranks,skills,...profile})
  }
  function event(v){
   if(v.type==='rally'){

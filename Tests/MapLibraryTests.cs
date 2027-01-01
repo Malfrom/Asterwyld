@@ -47,7 +47,7 @@ internal static class MapLibraryTests
                     using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
                     Check(document.RootElement.GetProperty("version").GetString() == revision.Version &&
                         document.RootElement.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
-                    if (project.Id == "StarfallBastion" && revision.Version is "0.3.0" or "0.4.0")
+                    if (project.Id == "StarfallBastion" && revision.Version is "0.3.0" or "0.4.0" or "0.5.0")
                     {
                         using var roster = System.Text.Json.JsonDocument.Parse(archive.GetEntry("roster.json")!.Open());
                         var heroes = roster.RootElement.GetProperty("heroes");

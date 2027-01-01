@@ -290,7 +290,7 @@ public partial class MainWindow : Window
         var game = Catalog.Find(s.Game)!;
         if (s.Game == "bastion" && s.Phase == "play" && online != null)
         {
-            var lineup = Bastion.Version == "0.4.0" ? s.Lineup : null;
+            var lineup = Bastion.Version == Bastion.NetworkVersion ? s.Lineup : null;
             if (lineup != null && battle != null && battle.MatchRevision != lineup.Revision)
                 CloseBattle();
             OpenBattle(lineup?.Members ?? s.Members, me, false, lineup?.Revision ?? 0);

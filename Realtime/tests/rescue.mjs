@@ -42,6 +42,7 @@ for(const mode of ['normal','extreme1']){
  until(12)
  assert(s.enemies[0]?.hp<hp||!s.enemies.length)
  assert.equal(s.heroes[0].kills,0)
+ assert.deepEqual([d.spellImmune,d.damage,d.armor,d.maxHp],[true,57507,5855,300000])
  s.enemies=[]
  for(const [i,n] of map.rescue.route.entries()){
   until(17.2+i*7)
@@ -52,6 +53,38 @@ for(const mode of ['normal','extreme1']){
  assert(!s.core.shield)
  attack();game.step(.05)
  assert(!s.summons.some(a=>a.defender))
+}
+{
+ const config=structuredClone(map)
+ config.director.start=[]
+ const game=createCampaign(config,r,g,team.slice(0,1)),s=game.state
+ const until=t=>{while(s.time+1e-8<t)game.step(.05)}
+ const [h]=s.heroes
+ const [x,y]=map.regions[config.rescue.spawn]
+ s.enemies=[{id:9123,kind:'test',ambient:[],onHit:[],casts:[],x:s.core.x,y:s.core.y,
+  hp:1e6,maxHp:1e6,room:0,damage:10000,attack:0,interval:1,range:300,regen:0,armor:0,move:300}]
+ h.benched=true;s.core.hp=s.core.maxHp*.30
+ game.step(.05)
+ const d=s.summons.find(a=>a.defender),foe=s.enemies[0]
+ Object.assign(foe,{x:x+40,y,attack:0,damage:1000000})
+ // Regeneration is self-only despite its nonzero area.
+ const ally={id:1234,x,y,room:0,hp:3,maxHp:1234,until:60}
+ s.summons.push(ally)
+ until(10.3)
+ assert.equal(d.focus,foe.id)
+ assert(d.hp<d.maxHp)
+ assert.equal(ally.hp,3)
+ s.enemies=[]
+ until(11.25)
+ assert.equal(d.hp,d.maxHp)
+ assert.equal(ally.hp,3)
+ d.hp=0;until(11.4)
+ assert(d.reviveAt>s.time)
+ until(19.2);assert.equal(d.hp,0)
+ until(19.5);assert.equal(d.hp,d.maxHp)
+ assert.equal(d.lives.count,4)
+ assert(!d.spellImmune)
+ assert.equal(d.destination,map.rescue.route[0])
 }
 {
  const config=structuredClone(map)

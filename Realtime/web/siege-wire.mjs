@@ -69,6 +69,9 @@ export function unpack(s,players,map,roster,goods){
   if(h.penalty!==undefined&&(!finite(h.penalty)||h.penalty<s.time||h.penalty>s.time+60))return false
   if(h.departed!==undefined&&(!map.departures||!h.index||h.departed!==true||!h.benched||h.hp!==0))return false
   if(s.draft&&(!Number.isInteger(h.index)||players[h.index]?.id!==h.id))return false
+  const trainingKind=roster.draft?.practice
+  if(trainingKind&&(h.reserveKind===trainingKind||h.kind===trainingKind&&
+     (!s.draft?.training||!h.departed&&s.draft.picks[h.index]?.kind!==trainingKind)))return false
   return ['hp','maxHp','mana','maxMana','xp','next','level','score','kills','gold','lumber','points','respawn','damage','armor','move','range','interval','index','raids'].every(k=>finite(h[k]))&&
     (!h.notice||str(h.notice,512))&&(!h.reserveKind||str(h.reserveKind,12)&&Object.hasOwn(roster.heroes,h.reserveKind))&&
     list(h.bag,6,o=>!o||(str(o.id,12)&&Object.hasOwn(goods.items,o.id)&&(o.charges==null||finite(o.charges))))&&

@@ -8,7 +8,7 @@ const [map,r,g]=['campaign','roster','goods'].map(v=>JSON.parse(readFileSync(new
 const players=[{id:'p',kind:r.selectable[0],name:'Hero'}]
 const state=createCampaign(map,r,g,players).state
 const hero=state.heroes[0]
-const make=kind=>({kind,id:801,x:hero.x,y:hero.y,hp:500,maxHp:1000,range:100,room:0})
+const make=kind=>({kind,id:801,x:hero.x,y:hero.y,hp:500,maxHp:1000,mana:500,range:100,room:0})
 let damage=0
 const calls=[]
 const ai=createTactics(map,state,{random:()=>0,fx:()=>{},hurt:(h,e,n)=>{damage+=n},
@@ -18,7 +18,7 @@ for(const list of Object.values(map.encounters.corridor))for(const id of list)id
 for(const boss of [map.encounters.keep,map.encounters.final])for(const [id] of boss.skills)ids.add(id)
 for(const u of Object.values(map.fixed))for(const id of u.extreme?.add??[])ids.add(id)
 for(const id of Object.keys(map.patrol.profile.ranks))ids.add(id)
-assert.equal(ids.size,84)
+assert.equal(ids.size,102)
 assert.deepEqual(new Set(Object.keys(map.tactics)),ids)
 for(const id of ids){
  const e=make('test')

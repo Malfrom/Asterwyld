@@ -1,3 +1,5 @@
+import {placement} from './placements.mjs'
+
 // Orders can arrive before a commander enters the playable part of the map.
 // The host retains its rank and captures a target group once per order series.
 export function createCommander(map,s,{goods,stats,hurt,fx,difficulty,random=Math.random}){
@@ -41,6 +43,16 @@ export function createCommander(map,s,{goods,stats,hurt,fx,difficulty,random=Mat
  }
  return {
   empower,cast,
+  deployment(slot,humans,region,initialDifficulty){
+   const entry=c.deployments?.[slot]
+   if(!entry)return null
+   const profile=placement(map,slot,initialDifficulty,stats)
+   const {x,y}=region(entry.region),[dx,dy]=entry.offset
+   const reduction=c.smallParty
+   if(reduction&&humans<=reduction.max&&initialDifficulty===reduction.difficulty)
+    profile.skills=profile.skills.filter(id=>id!==reduction.remove[slot])
+   return {position:{x:x+dx,y:y+dy},profile:{...profile,hero:true,pulse:null}}
+  },
   capture(){
    const [x0,y0,x1,y1]=c.bounds
    group=s.heroes.filter(h=>live(h)&&h.x>=x0&&h.x<=x1&&h.y>=y0&&h.y<=y1).map(h=>h.id)

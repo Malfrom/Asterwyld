@@ -22,7 +22,13 @@ const centered=new Set(['fan','challenge','quake','weaken'])
 const toggle=new Set(['burn','shot'])
 
 export function createChampions(roster,enabled=()=>true){
-  const {skills,heroes,labels={},rules:r,spellRules:rules={}}=roster
+  const {heroes,labels={},rules:r,spellRules:rules={}}=roster
+  // A map can define conditional skills without assigning them to any hero.
+  const skills={...roster.skills}
+  for(const [id,binding] of Object.entries(rules.learn??{}))if(binding.skill)skills[id]??=binding.skill
+  const targetOrders=new Map()
+  for(const [key,rule] of Object.entries(rules.orders??{}))
+    for(const id of rule.sources??[])targetOrders.set(id,key)
   const states=new WeakMap(),summonBases=new WeakMap()
   // Shared trigger cooldowns and bodies belong to this match, never to the roster.
   const matches=new WeakMap()
@@ -220,7 +226,7 @@ export function createChampions(roster,enabled=()=>true){
     h.damage=Math.round((weapon+h[d.primary]*r.attackPerPoint+(b.damage??0))*(1+(b.damageRate??0)+(h.range>200?b.ranged??0:0)))
     h.move=clamp((d.move+r.movePerAgi*h.agi+(b.move??0))*(1+(b.moveRate??0)),1,r.maxMove)
     h.interval=d.interval/clamp(1+r.speedPerAgi*h.agi+(b.speed??0),.1,r.maxSpeed)
-    h.regen=d.regen+(b.regen??0)+h.maxHp*(b.regenRate??0)
+    h.regen=d.regen+(r.regenPerStr??0)*h.str+(b.regen??0)+h.maxHp*(b.regenRate??0)
     h.manaRegen=d.manaRegen+h.int*r.regenPerInt+(b.manaRegen??0)
     h.concealed=!!(b.stealth || (b.fade && h.idle>=b.fade))
     h.vision=h.range+(b.vision??0)
@@ -243,6 +249,18 @@ export function createChampions(roster,enabled=()=>true){
     e.debuffs??={}
     e.debuffs[id]={...mods,end:ctx.time+duration}
   }
+  // Movement and attack rates can differ. These effects do not slow clocks,
+  // regeneration, spell cooldowns or the duration of another effect.
+  const normalPace=Object.freeze({move:1,attack:1})
+  function pace(e,ctx){
+    if(!e.debuffs)return normalPace
+    let move=1,attack=1
+    for(const d of Object.values(e.debuffs))if(d.end>ctx.time){
+      move=Math.min(move,1-(d.moveSlow??0))
+      attack=Math.min(attack,1-(d.attackSlow??0))
+    }
+    return {move:Math.max(0,move),attack:Math.max(0,attack)}
+  }
   function debuffs(e,ctx){
     const b={}
     for(const [key,d] of Object.entries(e.debuffs??{})){
@@ -263,20 +281,21 @@ export function createChampions(roster,enabled=()=>true){
   }
   // The host applies the target's normal armour once in hit(). Only pass
   // the relative change here, so all kills and rewards still go through hit().
-  function hit(h,ctx,e,n){
+  function hit(h,ctx,e,n,channel='spell'){
     if(!live(e)||!(n>0)||(e.room||0)!==(h.room||0))return 0
     const b=debuffs(e,ctx),a=e.armor??0,old=e.hp
-    if(b.shred)n*=armorFactor(a-b.shred)/armorFactor(a)
-    ctx.hit(h,e,n*(1+(b.expose??0)))
+    if(b.shred&&!ctx.combat)n*=armorFactor(a-b.shred)/armorFactor(a)
+    ctx.hit(h,e,n*(1+(b.expose??0)),false,channel,b.shred??0)
     return old-Math.max(0,e.hp)
   }
-  function hurt(h,ctx,e,n){
+  function hurt(h,ctx,e,n,channel='attack'){
     if(!live(h)||!(n>0))return 0
     const b=state(h).mods
     if(h.invulnerable>0||h.invisible>0||h.concealed||b.immune)return 0
-    if(b.evade&&(ctx.random??Math.random)()<b.evade){fx(ctx,'step',h);return 0}
+    if((!ctx.combat||channel==='attack')&&b.evade&&(ctx.random??Math.random)()<b.evade){fx(ctx,'step',h);return 0}
     const weak=e?debuffs(e,ctx).weak??0:0
-    const amount=Math.max(0,n*armorFactor(h.armor)*Math.max(0,1-weak)*Math.max(0,1-(b.reduction??0)))
+    const scale=ctx.combat?.multiplier(e,h,channel)??armorFactor(h.armor)
+    const amount=Math.max(0,n*scale*Math.max(0,1-weak)*Math.max(0,1-(b.reduction??0)))
     h.hp=Math.max(0,h.hp-amount)
     if(!h.hp){
       const revive=h.skills.find(s=>s.rank&&s.cd<=0&&rank(s).mods?.revive)
@@ -327,7 +346,7 @@ export function createChampions(roster,enabled=()=>true){
       delete h.buffs.stealth;stats(h)
     }
     h.idle=0;h.concealed=false
-    if(b.bash&&roll(b.bash))stun(e,1)
+    if(h.bonuses.bash&&roll(h.bonuses.bash))stun(e,1)
     if(b.chill||b.slow)slow(e,b.chill||1)
     if(b.shred)mark(e,'gear',ctx,5,{shred:Math.abs(b.shred)})
     if(b.shock)hit(h,ctx,closest(ctx.enemies,e,500).find(x=>x!==e),b.shock)
@@ -363,7 +382,7 @@ export function createChampions(roster,enabled=()=>true){
       if(m.splash)for(const x of near(ctx.enemies,e,p.radius))if(x!==e)hit(h,ctx,x,amount*m.splash)
     }
     if(h.bonuses.splash)for(const x of near(ctx.enemies,e,250))if(x!==e)hit(h,ctx,x,amount*h.bonuses.splash)
-    const dealt=hit(h,ctx,e,amount)
+    const dealt=hit(h,ctx,e,amount,'attack')
     if(b.lifesteal)heal(h,dealt*b.lifesteal)
     fx(ctx,h.range<=200?'sword':heroes[h.kind].look==='mage'?'bolt':'bow',h,e)
     return true
@@ -399,11 +418,14 @@ export function createChampions(roster,enabled=()=>true){
     if(!Number.isInteger(i)||!live(h)||h.stun>0||h.pausedUntil>ctx.time||h.silencedUntil>ctx.time||!s?.rank||s.passive||s.cd>0||state(h).mods.split)return false
     const p=rank(s),action=op(s),d=skills[s.id]
     const {repeats,sounds,blocks,disabled,corpses}=match(ctx)
-    const rule=rules.echoes?.[s.id],ban=disabled.get(h.owner)
+    // Variants can issue the same order. Their casts keep separate costs
+    // and cooldowns, but the scripted repeat targets the order's base slot.
+    const key=rules.echoAliases?.[s.id]??s.id
+    const rule=rules.echoes?.[key],repeat=skills[key]?.echo,ban=disabled.get(h.owner)
     if(ban?.id===s.id&&ctx.time+1e-8>=ban.from&&ctx.time<ban.until)return false
     if(toggle.has(action)&&s.active){s.active=false;return true}
     if(h.mana<p.cost+(p.reserve??0))return false
-    const foes=enemies(h,ctx).filter(x=>allowed(d,x)&&!(d.nonhero&&isHero(x)))
+    const foes=enemies(h,ctx).filter(x=>!x.spellImmune&&allowed(d,x)&&!(d.nonhero&&isHero(x)))
     const friends=d.nonhero?[]:allies(h,ctx,p.range)
     if(d.structures){
       for(const a of [...ctx.summons??[],ctx.core])if(live(a)&&sameRoom(h,a)&&dist(h,a)<=p.range&&!friends.includes(a))friends.push(a)
@@ -429,13 +451,13 @@ export function createChampions(roster,enabled=()=>true){
       (a.until==null||a.until>ctx.time)&&sameRoom(a,h)&&dist(h,a)<=p.radius).slice(-p.count):[]
     if(action==='raise'&&!bodies.length)return false
     if(action==='drain'&&h.buffs.drain)return false
-    const repeated=d.echo?.kind===h.kind&&!echo&&!(blocks.get(s.id)>ctx.time+1e-8)&&!(repeats.get(s.id)>ctx.time+1e-8)
+    const repeated=repeat?.kind===h.kind&&!echo&&!(blocks.get(key)>ctx.time+1e-8)&&!(repeats.get(key)>ctx.time+1e-8)
     if(repeated&&s.lock>1e-8)return false
     if(action!=='shot')h.mana-=p.cost
     s.cd=p.cooldown;h.idle=0;h.concealed=false
-    if(rule?.sound&&d.echo?.kind===h.kind&&!(sounds.get(s.id)>ctx.time)){
-      sounds.set(s.id,ctx.time+rule.gap);fx(ctx,rule.sound,h)
-      if(rule.owners?.includes(h.owner))disabled.set(h.owner,{id:s.id,from:ctx.time+d.echo.delay*(d.echo.count+1),until:ctx.time+rule.gap})
+    if(rule?.sound&&repeat?.kind===h.kind&&!(sounds.get(key)>ctx.time)){
+      sounds.set(key,ctx.time+rule.gap);fx(ctx,rule.sound,h)
+      if(rule.owners?.includes(h.owner))disabled.set(h.owner,{id:s.id,from:ctx.time+repeat.delay*(repeat.count+1),until:ctx.time+rule.gap})
     }
     const area=(center,radius,units=foes)=>near(units,center,radius)
     const summon=(at,n)=>{for(let j=0;j<n;j++){
@@ -629,9 +651,12 @@ export function createChampions(roster,enabled=()=>true){
         if(d.windup){
           let landed=false
           later(h,d.windup,c=>{
-            if(!live(e)||!sameRoom(h,e)||!c.enemies.includes(e)||dist(h,e)>p.range||h.stun>0)return
+            if(!live(e)||e.spellImmune||!allowed(d,e)||!sameRoom(h,e)||!c.enemies.includes(e)||dist(h,e)>p.range||h.stun>0)return
             landed=true
-            slow(e,p.duration);hit(h,c,e,p.power);fx(c,'bolt',h,e);effect(c,h,s.id)
+            if(p.moveSlow!=null||p.attackSlow!=null)
+              mark(e,s.id,c,p.duration,{moveSlow:p.moveSlow,attackSlow:p.attackSlow})
+            else slow(e,p.duration)
+            hit(h,c,e,p.power);fx(c,'bolt',h,e);effect(c,h,s.id)
           })
           later(h,d.windup+p.period,c=>landed&&live(e)&&sameRoom(h,e)?hit(h,c,e,p.dot):false,Math.floor(p.duration/p.period),p.period)
           cue='ready';break
@@ -663,10 +688,12 @@ export function createChampions(roster,enabled=()=>true){
     }
     if(cue)fx(ctx,cue,h,point)
     if(action!=='recovery'&&!d.windup)effect(ctx,h,s.id)
+    if(direct&&!echo&&targetOrders.has(s.id))order(h,ctx,targetOrders.get(s.id),e)
     if(repeated){
-      s.lock=d.echo.delay*(d.echo.count+1)
-      if(rule)repeats.set(s.id,ctx.time+s.lock)
-      later(h,d.echo.delay,c=>{cast(h,c,i,direct?e:undefined,true)},d.echo.count,d.echo.delay)
+      const index=key===s.id?i:h.skills.findIndex(a=>a.id===key&&a.rank)
+      s.lock=repeat.delay*(repeat.count+1)
+      if(rule)repeats.set(key,ctx.time+s.lock)
+      if(index>=0)later(h,repeat.delay,c=>{cast(h,c,index,direct?e:undefined,true)},repeat.count,repeat.delay)
     }
     return true
   }
@@ -711,5 +738,5 @@ export function createChampions(roster,enabled=()=>true){
       if(t.count>0)st.timers.push(t)
     }
   }
-  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed,clearBodies,canAttack,effect,order,reset}
+  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed,clearBodies,canAttack,effect,order,reset,pace}
 }

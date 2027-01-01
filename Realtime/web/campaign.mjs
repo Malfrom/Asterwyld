@@ -1,7 +1,7 @@
 import {createEncounters} from './encounters.mjs'
 import {createDirector} from './director.mjs'
 import {createRegions,createActivations} from './regions.mjs'
-import {createRescue} from './rescue.mjs'
+import {createRescue,createPatrol} from './rescue.mjs'
 import {createCommander} from './commander.mjs'
 import {placement,createLoot} from './placements.mjs'
 import {createOrders} from './orders.mjs'
@@ -10,6 +10,7 @@ import {createVision,canSee} from './vision.mjs'
 import {createChampions} from './champions.mjs'
 import {createGoods} from './goods.mjs'
 import {createTactics} from './tactics.mjs'
+import {createCombat} from './combat.mjs'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -37,7 +38,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  const schedule=director.createState({mode,slots:players.length})
  const cfg=map.difficulty,reg=n=>pair(map.regions[n]),fixed=n=>pair(map.fixed[n].at)
  let D=map.director.modes[mode].D
+ const initialD=D,combat=createCombat(map.combat,cfg.maxLevel)
  const base={...fixed(map.core),hp:map.fixed[map.core].hp,maxHp:map.fixed[map.core].hp,attack:0,shield:0}
+ if(combat){
+  base.kind=map.fixed[map.core].kind
+  base.armor=map.types[base.kind].armor
+ }
  const s={time:0,mode,phase:'fight',stage:'defense',heroes:[],enemies:[],core:base,summons:[],drops:[],open:[],completed:[],fx:[],notes:[],seq:0,wave:0,tier:1,deadline:0,targets:[],event:null,shops:[],lanes:players.length,defense:false,roomWins:[]}
  const nav=navigation(map,s.open)
  const orders=createOrders(map,s,{schedule,reg,spawn,command,stats:roster.rules})
@@ -74,7 +80,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   champ.level(h);if(h.reserve&&h.reserve.level<h.level)champ.level(h.reserve);fx('level',h.x,h.y)
  }
  function summon(h,x,y,duration,damage,options={}){
-  if(s.summons.length>=96)s.summons.shift()
+  if(s.summons.length>=96)s.summons.splice(s.summons.findIndex(a=>!a.defender),1)
   s.summons.push({id:++serial,owner:h.id,room:h.room||0,x,y,damage,attack:0,until:s.time+duration,
    kind:options.kind,hp:options.hp,maxHp:options.hp,armor:options.armor,
    range:options.range||440,interval:options.interval||1.1,stationary:!!options.stationary,
@@ -83,6 +89,8 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  const tactics=createTactics(map,s,{spawn,hurt,fx,effect:(e,id)=>champ.effect?.(ctx,e,id)})
  const seen=e=>canSee(s,e)
  const ctx={get heroes(){return schedule.humans===s.heroes.length?s.heroes:s.heroes.filter(h=>!h.departed)},get enemies(){return s.vision?s.enemies.filter(seen):s.enemies},get summons(){return s.summons},core:base,pass:nav.pass,get time(){return s.time},hit,fx,summon,level,stats:champ.stats,home}
+ ctx.combat=combat
+ const patrolAI=createPatrol(map.patrol,s,{reg,champ,ctx,roster,move,hurt,goods,tactics:map.tactics,spawn,items,place,heal})
  const rescue=createRescue(map.rescue,s,{reg,champ,ctx,roster,schedule,note,move,goods,tactics:map.tactics})
  const commander=createCommander(map,s,{goods,stats:roster.rules,hurt,fx,difficulty:()=>D})
  s.tags=[];s.support=[]
@@ -93,7 +101,8 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  function make(index,kind,opts={}){
   const p=players[index]
   const h={id:p.id,name:p.name.slice(0,32),kind,level:1,kills:0,raids:0,score:0,attack:0,respawn:0,xp:0,next:cfg.startingXp,auto:false,facing:1,spent:[],index}
-  place(h,around(pair(map.start),index,players.length,120))
+  if(combat)h.next=combat.cost(1)
+  place(h,opts.practice?pair(map.practice.at):around(pair(map.start),index,players.length,120))
   if(!opts.placeholder)triggers?.enter(h)
   items.init(h,{difficulty:D,...opts});champ.init(h)
   return h
@@ -133,6 +142,13 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    stun:0,slow:0,pulse:hard?6:0,room:0,mana:t.mana||0,...attrs,hp}
   if(encounters)e.owner??=map.encounters.faction
   e.damage+=(attrs.extraDamage||0)*cfg.damageScale
+  if(combat){
+   const type=combat.profile(e)
+   e.mechanical=type.mechanical;e.hero=type.hero
+   if(combat.guard&&!e.structure&&(e.regional||e.owner===map.dropsFromNeutral))e.postOrigin={x:e.x,y:e.y}
+   e.move=clamp(attrs.move??t.move,combat.minMove,combat.maxMove)
+   if(attrs.damage==null&&(e.damage>0||type.hero))e.damage+=type.dice*(type.sides+1)/2
+  }
   tactics.init(e)
   s.enemies.push(e)
   return e
@@ -140,7 +156,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  function landmark(n,opts={}){
   const u=map.fixed[n]
   const structure=map.towerKinds.includes(u.kind)||u.kind===map.source||map.posts.includes(n)
-  const profile=placement(map,n,D,roster.rules)
+  const profile=placement(map,n,initialD,roster.rules)
   return spawn(u.kind,fixed(n),{hp:u.hp,slot:n,structure,boss:!structure,anchored:true,...profile,...opts})
  }
  function openLane(l){
@@ -157,18 +173,21 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  function count(kind,n,p,props={},radius=175){
   for(let i=0;i<n;i++)spawn(kind,around(p,i,n,radius),props)
  }
- function hit(h,e,damage,fromBase=false){
+ function hit(h,e,damage,fromBase=false,channel='attack',shred=0,source=h){
   if(!fromBase&&h&&(h.room||0)!==e.room)return
   if(!h||h.departed||!alive(e)||!Number.isFinite(damage)||damage<=0||(e.immortal&&!e.special)||e.wait>s.time)return
-  if(e.ward>s.time||e.evade&&Math.random()<e.evade)return
+  if(e.ward>s.time||(!combat||channel==='attack')&&e.evade&&Math.random()<e.evade)return
   if(!fromBase&&h.weakUntil>s.time)damage*=1-h.weakRate
   damage*=1-(e.resist||0)
   let armor=e.armor+(e.plated>s.time?e.plate:0)+(e.protection>s.time?e.guard:0)+(e.bannerUntil>s.time?e.bannerArmor:0)
   if(e.final&&!encounters)armor+=s.enemies.filter(v=>v.post&&alive(v)).length*5
-  const amount=Math.max(1,Math.round(damage*(armor>=0?1/(1+.06*armor):2-.94**-armor)))
+  const factor=combat?.multiplier(fromBase?base:source,e,channel,armor-shred)??(armor>=0?1/(1+.06*armor):2-.94**-armor)
+  if(!factor||damage<=0)return
+  const amount=Math.max(1,Math.round(damage*factor))
   const reflected=!fromBase&&e.spikes>s.time?Math.min(e.hp,amount)*e.returnRate:0
   e.hp=Math.max(e.immortal?1:0,e.hp-amount)
   e.flash=s.time
+  if(e.postOrigin)e.lastHit=s.time
   if(e.final)encounters?.tint(e)
   if(!e.hp&&e.rebirth&&!(e.recharging>s.time)){
    e.recharging=s.time+e.rebirth.recharge;e.wait=s.time+e.rebirth.delay
@@ -194,10 +213,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    if(counted)items.kill(h,ctx,e.gold||0,e.train?map.training.reward:0)
    else items.reward(h,ctx,e.gold||0,e.train?map.training.reward:0)
   }
-  for(const a of s.heroes)if(alive(a)&&a.level<cfg.maxLevel&&(a===h||(a.room||0)===e.room&&beside(a,e,2000))){
-   a.xp+=Math.max(1,Math.round((5*e.level+5)*.21))
+  const shares=combat?combat.grant(e,s.heroes):s.heroes.filter(a=>alive(a)&&a.level<cfg.maxLevel&&(a===h||(a.room||0)===e.room&&beside(a,e,2000))).map(a=>[a,Math.max(1,Math.round((5*e.level+5)*.21))])
+  for(const [a,amount] of shares){
+   const credit=amount+(a.pendingXp??0)
+   a.xp+=Math.floor(credit+1e-9);a.pendingXp=credit-Math.floor(credit+1e-9)
    while(a.xp>=a.next&&a.level<cfg.maxLevel){
-    const was=a.level;a.xp-=a.next;level(a);a.next=cfg.startingXp+20*(a.level-1)
+    const was=a.level;a.xp-=a.next;level(a);a.next=combat?.cost(a.level)??cfg.startingXp+20*(a.level-1)
     if(a.level===was)break
    }
   }
@@ -345,6 +366,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     for(const n of map.north)landmark(n,{north:true,range:845})
     break
    case 'finalWarning':
+    if(roster.spellRules?.friendly.siegeDelay!=null)s.lockAt=s.time+roster.spellRules.friendly.siegeDelay
     stage('countdown',v.after);base.shield=v.after;break
    case 'cinematic':
     stage('siege',v.seconds);s.summons=[]
@@ -369,7 +391,10 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     if(s.stage==='siege')stage('entry')
     break
    case 'commanders':
-    v.ids.forEach((n,j)=>spawn(map.fixed[n].kind,around(base,j,4,2100),{...placement(map,n,D,roster.rules),boss:true,owner:v.owner,target:v.target}))
+    v.ids.forEach((n,j)=>{
+     const u=commander?.deployment?.(n,schedule.humans,reg,initialD)
+     spawn(map.fixed[n].kind,u?.position??around(base,j,4,2100),{...(u?.profile??placement(map,n,initialD,roster.rules)),boss:true,owner:v.owner,target:v.target})
+    })
     break
    case 'boss':
     commander?.enter()
@@ -377,10 +402,18 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     s.completed.push(1);stage('firstBoss');group(reg(2),500)
     landmark(v.id,{mult:1+v.attributes/10000})
     break
+   case 'survivalSpawn':patrolAI?.spawn(v);break
+   case 'survivalEntry':
+    startEvent('survival',v.seconds);patrolAI?.position();break
+   case 'survivalFreeze':
+    if(patrolAI)s.frozen=Math.max(s.frozen||0,s.time+v.seconds)
+    break
    case 'survivalIntro':case 'trialIntro':
+    if(v.type==='survivalIntro')patrolAI?.intro(v)
     note(v.type==='survivalIntro'?'Испытание выживания':'Индивидуальные испытания','warn');break
    case 'survival':{
-    startEvent('survival',v.seconds)
+    if(s.event?.kind!=='survival')startEvent('survival',v.seconds)
+    if(patrolAI){patrolAI.start(v,map.survival);break}
     const data=map.patrol?.profile,n=data?.stats
     const stone=data?.inventory.map(id=>goods.items[id]).find(v=>v.action?.type==='rebirth')
     const profile=data?{str:n,agi:n,int:n,extraHp:n*roster.rules.hpPerStr,extraDamage:n*roster.rules.attackPerPoint,
@@ -400,7 +433,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     if(!actor)break
     startEvent('duel',v.limit+v.intro,actor,v.enemies.length===1?4:5)
     v.enemies.forEach((n,i)=>spawn(map.fixed[n].kind,around(reg(v.region),i,v.enemies.length,210),
-     {...placement(map,n,D,roster.rules),placement:map.dropsFromNeutral?n:undefined,boss:true,duel:true,room:v.region,special:true,loot:map.drops[n],wait:s.time+v.intro}))
+     {...placement(map,n,initialD,roster.rules),placement:map.dropsFromNeutral?n:undefined,boss:true,duel:true,room:v.region,special:true,loot:map.drops[n],wait:s.time+v.intro}))
     break
    case 'duelEnd':case 'trialEnd':case 'survivalEnd':
     restore(v.reward);note('Возвращение в крепость','portal');break
@@ -424,7 +457,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     spawn(u.kind,around(reg(a.region),i,a.copies,300),{...opts,level:u.level,hp:u.maxHp*a.factor,damage:u.damage*a.factor,range:u.range})
    }
   }else if(!s.enemies.some(e=>alive(e)&&e.arena===id))spawn(map.fixed[a.unit].kind,reg(a.region),
-   {...placement(map,a.unit,D,roster.rules),placement:map.dropsFromNeutral?a.unit:undefined,...opts})
+   {...placement(map,a.unit,initialD,roster.rules),placement:map.dropsFromNeutral?a.unit:undefined,...opts})
   fx('portal',h.x,h.y);return true
  }
  function leave(h){
@@ -485,9 +518,9 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  }
 
 
- function hurt(h,e,amount){
+ function hurt(h,e,amount,channel='spell'){
   if(!alive(h)||h.invulnerable>0||h.benched)return
-  champ.hurt(h,ctx,e,amount*(h.exposed>s.time?1+h.vulnerability:1))
+  champ.hurt(h,ctx,e,amount*(h.exposed>s.time?1+h.vulnerability:1),channel)
   if(h.hp>0)return
   h.hp=0;h.moving=false;fx('fallen',h.x,h.y)
   if(h.defender)return
@@ -516,7 +549,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(h.returnAt&&s.time+1e-8>=h.returnAt){
    delete h.returnAt;place(h,reg(h.room));fx('portal',h.x,h.y);return
   }
-  const a={x:h.x,y:h.y},speed=h.move*dt*(h.rooted>s.time?0:h.chilled>s.time?.72:1)
+  const a={x:h.x,y:h.y},speed=h.move*dt*(h.rooted>s.time?0:h.chilled>s.time?1-(combat?.frostMove??.28):1)
   if(h.dx||h.dy){
    const x=h.x+h.dx*speed,y=h.y+h.dy*speed
    if(nav.pass(x,h.y))h.x=x
@@ -547,6 +580,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(!alive(e)||e.wait>s.time)return
   if(e.expires<=s.time||e.master&&!s.enemies.some(u=>u.id===e.master&&alive(u))){e.hp=0;return}
   if(e.pausedUntil>s.time){e.stun=Math.max(0,e.stun-dt);return}
+  if(e.patrol&&patrolAI){patrolAI.tick(e,dt);return}
   tactics.field(e)
   if(e.immortal&&!e.special||e.structure&&!e.damage)return
   if(e.swift>s.time)dt*=1+e.haste
@@ -554,16 +588,23 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   e.hp=Math.min(e.maxHp,e.hp+e.regen*dt)
   if(e.taunt>0)e.taunt-=dt
   if(e.slow>0){e.slow-=dt;dt*=.48}
-  if(e.patrol&&patrol(e,dt))return
+  const pace=champ.pace(e,ctx)
+  if(combat?.returnToPost(e,s.time)){
+   move(e,e.postOrigin,e.move*dt*pace.move)
+   return
+  }
+  if(e.patrol&&patrol(e,dt*pace.move))return
   const can=h=>alive(h)&&!h.benched&&!h.invisible&&!h.concealed&&(h.room||0)===e.room
   let h=e.taunt>0?s.heroes.find(h=>h.id===e.tauntBy&&can(h)):null
-  h??=nearest(s.heroes,e,e.boss||e.room?1900:Math.max(630,e.range),can)
-  if(h&&!(e.silencedUntil>s.time)&&tactics.cast(e,h))return
+  const reach=combat?.profile(e).acquire
+  h??=nearest(s.heroes,e,reach!=null?Math.max(reach,e.range):e.boss||e.room?1900:Math.max(630,e.range),can)
+  h=rescue?.target(e,h)??h
+  if((h||e.supportCast)&&!h?.spellImmune&&!(e.silencedUntil>s.time)&&tactics.cast(e,h))return
   if(e.jump!=null&&(e.jump-=dt)<=0&&h){
    e.jump=30;fx('warn',h.x,h.y);e.land={x:h.x,y:h.y,at:s.time+1}
   }
   if(e.land&&s.time>=e.land.at){e.x=e.land.x;e.y=e.land.y;e.land=null;fx('quake',e.x,e.y)}
-  if(e.boss&&h){
+  if(e.boss&&h&&e.pulse!==null){
    const old=e.pulse;e.pulse-=dt
    if(old>1&&e.pulse<=1)fx('warn',e.x,e.y)
    if(e.pulse<=0){
@@ -573,9 +614,9 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   }
   const p=h||(!e.room&&!e.anchored?(typeof e.target==='string'?s.heroes.find(a=>a.id===e.target&&can(a)):null)??(e.target===38?reg(38):base):null)
   if(!p)return
-  e.attack=Math.max(0,e.attack-dt)
+  e.attack=Math.max(0,e.attack-dt*pace.attack)
   if(!beside(e,p,e.range+(p===base?170:0))){
-   if(!e.structure&&(!e.anchored||h))move(e,p,(e.marchUntil>s.time?e.marchSpeed:e.move)*dt)
+   if(!e.structure&&(!e.anchored||h))move(e,p,(e.marchUntil>s.time?e.marchSpeed:e.move)*dt*pace.move)
    return
   }
   if(e.disarmedUntil>s.time||e.attack>0||!e.damage||(!h&&p!==base))return
@@ -583,7 +624,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   fx(e.boss?'heavy':'enemy',e.x,e.y,p.x,p.y)
   if(h)tactics.strike(e,h,e.damage*(e.power||1))
   else if(base.shield<=0){
-   base.hp=Math.max(0,base.hp-e.damage*(base.garrison?cfg.garrisonDamage:1))
+   base.hp=Math.max(0,base.hp-e.damage*(combat?.multiplier(e,base,'attack')??(base.garrison?cfg.garrisonDamage:1)))
    fx('core',base.x,base.y)
    if(base.hp<=0){stage('lost');return}
    if(rescue)rescue.start()
@@ -615,7 +656,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(h.attack>0)return
   const e=focus&&beside(h,focus,h.range+95)?focus:nearest(s.enemies,h,h.range+95,valid)
   if(!e)return
-  h.attack=Math.max(.08,h.interval)*(h.chilled>s.time?1.25:1);h.facing=Math.sign(e.x-h.x)||1
+  h.attack=Math.max(.08,h.interval)*(h.chilled>s.time?(combat?1/(1-combat.frostAttack):1.25):1);h.facing=Math.sign(e.x-h.x)||1
   if(h.auto)for(const [i,a] of h.skills.entries())if(a.rank&&!a.passive&&!a.cd&&!a.active&&champ.cast(h,ctx,i))break
   if(alive(e))champ.attack(h,ctx,e)
  }
@@ -647,10 +688,11 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    if(!beside(a,e,a.range)){if(!a.stationary)move(a,e,395*dt);continue}
    if(a.attack<=0){
     a.attack=a.interval;fx('bow',a.x,a.y,e.x,e.y)
-    hit(h,e,a.damage);e.slow=Math.max(e.slow,a.slow)
+    const source=a.kind?a:h
+    hit(h,e,a.damage,false,'attack',0,source);e.slow=Math.max(e.slow,a.slow)
     let extra=a.targets-1
     for(const v of s.enemies)if(v!==e&&v.room===e.room&&alive(v)&&(beside(v,e,a.splash)||extra>0&&beside(a,v,a.range))){
-     hit(h,v,a.damage*(extra>0?1:a.splashRate));extra--
+     hit(h,v,a.damage*(extra>0?1:a.splashRate),false,'attack',0,source);extra--
     }
    }
   }
@@ -662,7 +704,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    for(const k of ['arena','room','saved','training','benched']){r[k]=h[k];delete h[k]}
    r.goodsState.cooldowns=h.goodsState.cooldowns
   }
-  for(const k of ['id','name','index','bag','gold','lumber','score','kills','goodsKills','raids','spent','xp','next','auto','food'])r[k]=h[k]
+  for(const k of ['id','name','index','bag','gold','lumber','score','kills','goodsKills','raids','spent','xp','pendingXp','next','auto','food'])r[k]=h[k]
   r.goodsState.seconds=h.goodsState.seconds
   r.reserve=h;delete h.reserve;h.bag=h.bag.map(()=>null)
   items.refresh(h,ctx);items.refresh(r,ctx)
@@ -697,6 +739,14 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   note(h.name+' покидает игру','portal')
   return true
  }
+ function travel(h,p){
+  if(encounters&&s.completed.includes(1)&&!h.room){
+   const gates=map.route.entry.map(reg)
+   const edge=Math.max(...gates.map(g=>g.y))+360
+   if(h.y<edge&&p.y>=edge)return nav.route(h,nearest(gates,h,Infinity,()=>true))
+  }
+  return nav.route(h,p)
+ }
  function command(id,c){
   const h=s.heroes.find(v=>v.id===id)
   if(h?.departed)return false
@@ -709,6 +759,18 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    return true
   }
   if(draft){
+   if(h&&map.practice?.shared&&s.phase==='fight'){
+    if(c?.type==='training')return draft.training(h)
+    if(c?.type==='practice'&&s.draft.training){
+     const pick=s.draft.picks[h.index]
+     if(!pick.kind&&!draft.reinforce(h))return false
+     const unit=s.heroes[h.index]
+     if(unit.gold===map.practice.gold)return false
+     unit.gold=map.practice.gold
+     note(unit.name+' · тренировочная казна','coins',unit)
+     return true
+    }
+   }
    if(c?.type==='draft')return !!h&&s.phase==='fight'&&draft.command(h,c)
    if(s.draft.waiting||!h||!s.draft.picks[h.index].kind||c?.type==='reserve')return false
   }
@@ -759,13 +821,13 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     if(c.type==='dir'){
      const n=Math.max(1,Math.hypot(x,y))
      h.dx=x/n;h.dy=y/n;h.path=[]
-    }else{h.path=nav.route(h,{x,y});h.dx=h.dy=0}
+    }else{h.path=travel(h,{x,y});h.dx=h.dy=0}
     return true
    }
    case 'focus':{
     const e=s.enemies.find(a=>a.id===c.id&&a.room===(h.room||0)&&seen(a))
     if(!e)return false
-    h.focus=e.id;h.path=nav.route(h,e);h.dx=h.dy=0;return true
+    h.focus=e.id;h.path=travel(h,e);h.dx=h.dy=0;return true
    }
    case 'learn':return index&&!!h.skills[slot]&&champ.learn(h,slot)
    case 'cast':return index&&!!h.skills[slot]&&champ.cast(h,ctx,slot)
@@ -887,6 +949,12 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   s.fx=s.fx.filter(v=>s.time-v.at<.62)
   if(!encounters||s.stage!=='scene'&&!(s.stage==='results'&&s.frozen>s.time))
    for(const ev of director.step(schedule,dt))dispatch(ev)
+  // A penalty expiring while the siege trigger is enabled waits for
+  // the global resume at the end of the opening cinematic.
+  if(s.lockAt!=null){
+   if(s.stage==='entry'&&s.time>=s.frozen)delete s.lockAt
+   else for(const h of s.heroes)if(h.penalty>=s.lockAt&&h.penalty<=s.time)h.penalty=s.time+dt
+  }
   draft?.step(dt)
   sight?.refresh()
   missions()
