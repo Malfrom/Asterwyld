@@ -28,8 +28,7 @@ public partial class MainWindow
             if (!extension.Equals(MapExtension, StringComparison.OrdinalIgnoreCase) &&
                 !extension.Equals(LegacyMapExtension, StringComparison.OrdinalIgnoreCase))
                 throw new RuleError($"Выберите файл с расширением {MapExtension} или {LegacyMapExtension}.");
-            if (ChooseEntry(library.Import(ReadMap(dialog.FileName))))
-                Notice.Text = "Карта выбрана и сохранена в «Моих картах».";
+            SelectInstalled(library.Import(ReadMap(dialog.FileName)));
         }
         catch (RuleError e) { Notice.Text = e.Message; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)

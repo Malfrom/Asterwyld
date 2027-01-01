@@ -5,6 +5,11 @@ namespace Asterwyld;
 
 public sealed record MapEntry(string Id, AdventureMap Map, string DirectoryPath);
 
+public sealed record MapGroup(string Title, IReadOnlyList<MapEntry> Revisions)
+{
+    public MapEntry Select(string? id) => Revisions.FirstOrDefault(e => e.Id == id) ?? Revisions[0];
+}
+
 public sealed class MapLibrary(string root)
 {
     private const string Level = "level.asterwyld", Manifest = "manifest.json";
@@ -90,10 +95,15 @@ public sealed class MapLibrary(string root)
             // A damaged or unrelated directory must not hide the rest of the library.
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
         }
-        return entries.OrderBy(e => e.Map.Title)
+        return entries.OrderBy(e => e.Map.Title, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(e => Versions.Stable(e.Map.Version))
             .ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
     }
+
+    // Older maps have no project ID. Group by title and preserve List's numeric version order.
+    public IReadOnlyList<MapGroup> Groups() => List()
+        .GroupBy(e => e.Map.Title, StringComparer.OrdinalIgnoreCase)
+        .Select(group => new MapGroup(group.Key, group.ToArray())).ToArray();
 
     public MapEntry Import(AdventureMap map)
     {

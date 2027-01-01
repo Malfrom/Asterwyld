@@ -14,6 +14,7 @@ public partial class MainWindow
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asterwyld", "Maps");
     private readonly MapLibrary library = new(mapRoot);
     private string? selectedMapId;
+    private readonly Dictionary<string,string> chosenRevisions = new(StringComparer.OrdinalIgnoreCase);
 
     private static string RevisionLabel(string? version, string digest) =>
         (version == null ? "Локальная" : $"v{version}") + "  ·  " + digest[..8];
@@ -62,6 +63,7 @@ public partial class MainWindow
         try
         {
             library.Import(map);
+            chosenRevisions.Remove(map.Title);
             Notice.Text = $"«{MapLabel(map)}» сохранена в «Моих картах».";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or RuleError)
@@ -83,13 +85,21 @@ public partial class MainWindow
         }
     }
 
-    private bool ChooseEntry(MapEntry entry)
+    private void SelectInstalled(MapEntry entry)
     {
-        if (OpenEntry(entry) is not { } map) return false;
+        chosenRevisions.Remove(entry.Map.Title);
+        ShowHome(entry);
+        if (customMap != null && Notice.Text.Length == 0)
+            Notice.Text = $"Карта добавлена. Выбрана {RevisionLabel(customMap.Version, selectedMapId!)}.";
+    }
+
+    private void ChooseEntry(MapEntry entry)
+    {
+        if (OpenEntry(entry) is not { } map) return;
+        chosenRevisions[map.Title] = entry.Id;
         selectedMapId = entry.Id;
         customMap = map;
         Home();
-        return true;
     }
 
     private static FrameworkElement PreviewLevel(AdventureMap map)
@@ -126,33 +136,41 @@ public partial class MainWindow
         Act("choose", replacement: entry with { Map = map });
     }
 
-    private void ShowMaps(bool inLobby)
+    private void ShowMaps(bool inLobby, MapEntry? installed = null)
     {
-        IReadOnlyList<MapEntry> entries = [];
+        IReadOnlyList<MapGroup> groups = [];
         try
         {
             ImportInstalledMaps();
-            entries = library.List();
+            groups = library.Groups();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         { Notice.Text = "Не удалось открыть библиотеку. Проверьте права на папку карт."; }
 
-        if (!inLobby && !entries.Any(e => e.Id == selectedMapId))
-        {
-            var first = entries.FirstOrDefault();
-            customMap = first == null ? null : OpenEntry(first);
-            selectedMapId = customMap == null ? null : first!.Id;
-        }
+        MapEntry Current(MapGroup group) => group.Select(chosenRevisions.GetValueOrDefault(group.Title));
         if (!inLobby)
         {
+            var title = installed?.Map.Title ?? customMap?.Title;
+            var group = groups.FirstOrDefault(g => string.Equals(g.Title, title, StringComparison.OrdinalIgnoreCase))
+                ?? groups.FirstOrDefault();
+            // Among different copies with the same highest version, prefer the one just added.
+            if (installed != null && group != null && group.Revisions[0].Map.Version == installed.Map.Version &&
+                group.Revisions.Any(e => e.Id == installed.Id))
+                chosenRevisions[group.Title] = installed.Id;
+            var active = group == null ? null : Current(group);
+            if (active?.Id != selectedMapId)
+            {
+                customMap = active == null ? null : OpenEntry(active);
+                selectedMapId = customMap == null ? null : active!.Id;
+            }
             var header = new DockPanel();
             var players = Text("1–8 игроков", 15, Dim);
             DockPanel.SetDock(players, Dock.Right);
             header.Children.Add(players);
-            header.Children.Add(Text($"Мои карты  ·  {entries.Count}", 19, Gold, true));
+            header.Children.Add(Text($"Мои карты  ·  {groups.Count}", 19, Gold, true));
             Add(header, 18);
         }
-        if (entries.Count == 0)
+        if (groups.Count == 0)
         {
             var hint = Text(inLobby ? "В библиотеке нет других карт." :
                 "Найдите карту на GitHub или добавьте её из файла. Для входа по приглашению карта не нужна.", 17, Dim);
@@ -161,13 +179,14 @@ public partial class MainWindow
             return;
         }
         var items = new StackPanel();
-        var pane = new ScrollViewer { Content = items, MaxHeight = inLobby ? 416 : 240,
+        var pane = new ScrollViewer { Content = items, MaxHeight = inLobby ? 460 : 276,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         pane.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
-        foreach (var entry in entries)
+        foreach (var group in groups)
         {
-            var row = EntryRow(entry, inLobby);
+            var entry = Current(group);
+            var row = EntryRow(group, entry, inLobby);
             items.Children.Add(row);
             if (entry.Id == selectedMapId)
                 row.Loaded += (_,_) => row.BringIntoView();
@@ -175,7 +194,7 @@ public partial class MainWindow
         Add(pane, 3);
     }
 
-    private FrameworkElement EntryRow(MapEntry entry, bool inLobby)
+    private FrameworkElement EntryRow(MapGroup group, MapEntry entry, bool inLobby)
     {
         var row = new DockPanel { Margin = new Thickness(0,0,3,0) };
         var map = entry.Map;
@@ -213,11 +232,8 @@ public partial class MainWindow
         title.TextWrapping = TextWrapping.NoWrap;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         details.Children.Add(title);
-        var version = Text((map.Track == null ? "" : "♪  ") + revision, 15, Frost);
-        version.TextWrapping = TextWrapping.NoWrap;
-        version.TextTrimming = TextTrimming.CharacterEllipsis;
-        details.Children.Add(version);
         details.Children.Add(Text($"{map.Rows[0].Length} × {map.Rows.Length}   ·   Цель {map.Goal}   ·   Ходы {map.Moves}",15,Dim));
+        details.Margin = new Thickness(0,0,0,32);
         line.Children.Add(details);
         var play = ButtonFor(line, () =>
         {
@@ -229,8 +245,50 @@ public partial class MainWindow
         play.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         if (selected) { play.BorderBrush = Frost; play.Background = Ink("#E3133949"); }
         AutomationProperties.SetName(play, "Выбрать карту " + play.ToolTip);
-        row.Children.Add(play);
+        var card = new Grid();
+        card.Children.Add(play);
+        card.Children.Add(RevisionPicker(group, entry, inLobby));
+        row.Children.Add(card);
         return row;
+    }
+
+    private ComboBox RevisionPicker(MapGroup group, MapEntry entry, bool inLobby)
+    {
+        static string Label(MapEntry item) => (item.Map.Track == null ? "" : "♪  ") + RevisionLabel(item.Map.Version,item.Id);
+        var picker = new ComboBox
+        {
+            Style = (Style)FindResource("MapRevision"),
+            ItemsSource = group.Revisions.Select(Label).ToArray(),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Height = 28, Margin = new Thickness(79,0,32,6),
+            ToolTip = "Версия карты  ·  " + Label(entry)
+        };
+        picker.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
+        AutomationProperties.SetName(picker, "Версия карты " + group.Title);
+        int original = group.Revisions.TakeWhile(e => e.Id != entry.Id).Count();
+        picker.SelectedIndex = original;
+        void ApplyChoice()
+        {
+            int index = picker.SelectedIndex;
+            if (index < 0 || index == original) return;
+            var next = group.Revisions[index];
+            PlayClick();
+            if (inLobby) SelectRoomMap(next);
+            else ChooseEntry(next);
+            if (selectedMapId != next.Id) picker.SelectedIndex = original;
+        }
+        picker.DropDownOpened += (_,_) => PlayClick();
+        picker.DropDownClosed += (_,_) => ApplyChoice();
+        picker.SelectionChanged += (_,_) => { if (!picker.IsDropDownOpen) ApplyChoice(); };
+        picker.PreviewKeyDown += (_,e) =>
+        {
+            if (!picker.IsDropDownOpen && e.Key is System.Windows.Input.Key.Up or System.Windows.Input.Key.Down)
+            {
+                picker.IsDropDownOpen = true;
+                e.Handled = true;
+            }
+        };
+        return picker;
     }
 
     private static void RecycleMap(string path) => FileSystem.DeleteDirectory(path,
@@ -246,11 +304,8 @@ public partial class MainWindow
         try
         {
             library.Delete(entry, RecycleMap);
-            if (selectedMapId == entry.Id)
-            {
-                selectedMapId = null;
-                customMap = null;
-            }
+            if (chosenRevisions.GetValueOrDefault(entry.Map.Title) == entry.Id)
+                chosenRevisions.Remove(entry.Map.Title);
             Home();
             Notice.Text = "Карта и связанные с ней файлы перемещены в корзину.";
         }

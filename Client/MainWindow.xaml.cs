@@ -93,12 +93,14 @@ public partial class MainWindow : Window
         if (title != null) Add(Text(title, 36, Gold, true));
     }
 
-    private void Home()
+    private void Home() => ShowHome(null);
+
+    private void ShowHome(MapEntry? installed)
     {
         Begin();
         Add(Text("Имя игрока", 16, Dim));
         Add(name, 6);
-        ShowMaps(inLobby: false);
+        ShowMaps(inLobby: false, installed);
         var files = new UniformGrid { Columns = 2 };
         var find = ButtonFor("Найти карту", GitMaps);
         find.ToolTip = "Поиск и загрузка карт с GitHub";

@@ -94,8 +94,7 @@ public partial class MainWindow
                 var level = await MapReleases.Download(commit, map, release, token);
                 token.ThrowIfCancellationRequested();
                 if (!Body.Children.Contains(pane)) return;
-                if (ChooseEntry(library.Import(level)))
-                    Notice.Text = $"Выбрана версия v{release.Version}.";
+                SelectInstalled(library.Import(level));
             });
         }
 

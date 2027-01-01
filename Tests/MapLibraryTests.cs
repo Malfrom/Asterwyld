@@ -119,6 +119,26 @@ internal static class MapLibraryTests
             releases.Delete(latest, path => Directory.Move(path, Path.Combine(temp.FullName, "new-version-bin")));
             Check(releases.List().Single().Id == old.Id, "remove only one version of a map");
 
+            var grouped = new MapLibrary(Path.Combine(temp.FullName, "grouped"));
+            Check(grouped.Groups().Count == 0, "empty grouped library");
+            var top = grouped.Import(entry.Map with { Version = "1.10.0" });
+            var older = grouped.Import(entry.Map with { Version = "1.9.0" });
+            var alternative = grouped.Import(older.Map with { Moves = 9 });
+            var unnumbered = grouped.Import(entry.Map);
+            grouped.Import(entry.Map with { Title = "Тропа", Version = "3.0.0" });
+            var groups = grouped.Groups();
+            var mine = groups.Single(g => g.Title == entry.Map.Title);
+            Check(groups.Count == 2 && mine.Revisions.Count == 4, "one row per map title");
+            Check(mine.Select(null).Id == top.Id && mine.Revisions.Last().Id == unnumbered.Id,
+                "highest version first even after installing older and unnumbered copies");
+            Check(mine.Select(older.Id).Id == older.Id && mine.Select(alternative.Id).Id == alternative.Id,
+                "select exact content when version labels match");
+            Check(mine.Select("missing").Id == top.Id, "stale choice falls back to highest version");
+            grouped.Delete(top, path => Directory.Move(path,Path.Combine(temp.FullName,"top-bin")));
+            var afterDelete = grouped.Groups().Single(g => g.Title == mine.Title);
+            Check(afterDelete.Select(top.Id).Map.Version == "1.9.0" && afterDelete.Revisions.Count == 3,
+                "fall back to highest remaining version of the same map");
+
             static void Forbidden(string path) => throw new Exception("Unexpected recycle: " + path);
             Reject(() => library.Delete(entry with { Id = "../source" }, Forbidden), "traversal");
             Reject(() => library.Delete(entry with { DirectoryPath = temp.FullName }, Forbidden), "forged path");

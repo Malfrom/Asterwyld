@@ -139,6 +139,7 @@ public partial class MainWindow
             if (session != generation) return;
             if (replacement != null)
             {
+                chosenRevisions[replacement.Map.Title] = replacement.Id;
                 selectedMapId = replacement.Id;
                 customMap = replacement.Map;
             }
@@ -237,6 +238,8 @@ public partial class MainWindow
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Keyboard.FocusedElement is System.Windows.Controls.ComboBox { IsDropDownOpen: true })
+            return;
         if (e.Key == Key.Escape && SoundPanel.IsVisible)
         {
             SoundPanel.Visibility = Visibility.Collapsed;
