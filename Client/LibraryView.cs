@@ -105,7 +105,7 @@ public partial class MainWindow
     private static FrameworkElement PreviewLevel(AdventureMap map)
     {
         var preview = new UniformGrid { Rows = map.Rows.Length, Columns = map.Rows[0].Length,
-            Width = 56, Height = 56, Margin = new Thickness(0,0,13,0) };
+            Width = 68, Height = 68, Margin = new Thickness(0,0,17,0) };
         var fills = new Dictionary<char,Brush>
         {
             ['.']=Ink("#38566A"), ['#']=Ink("#102236"), ['S']=Ink("#91EEE0"),
@@ -180,7 +180,7 @@ public partial class MainWindow
             return;
         }
         var items = new StackPanel();
-        var pane = new ScrollViewer { Content = items, MaxHeight = inLobby ? 460 : 276,
+        var pane = new ScrollViewer { Content = items, MaxHeight = inLobby ? 460 : 300,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         pane.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
@@ -205,9 +205,10 @@ public partial class MainWindow
             var b = ButtonFor(icon, click);
             b.FontFamily = new FontFamily("Segoe MDL2 Assets");
             b.Foreground = color;
-            b.Width = 46;
+            b.Width = 56;
+            b.FontSize = 20;
             b.Padding = new Thickness(0);
-            b.Margin = new Thickness(7,7,0,0);
+            b.Margin = new Thickness(10,7,0,0);
             b.ToolTip = label;
             AutomationProperties.SetName(b, label + " · " + map.Title + " · " + revision);
             DockPanel.SetDock(b, Dock.Right);
@@ -222,19 +223,21 @@ public partial class MainWindow
         bool selected = selectedMapId == entry.Id;
         if (selected)
         {
-            var check = Text("\uE73E", 18, Frost);
+            var check = Text("\uE73E", 19, Frost);
+            check.VerticalAlignment = VerticalAlignment.Top;
+            check.Margin = new Thickness(8,4,0,0);
             check.FontFamily = new FontFamily("Segoe MDL2 Assets");
             DockPanel.SetDock(check, Dock.Right);
             line.Children.Add(check);
         }
         line.Children.Add(PreviewLevel(map));
         var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var title = Text(map.Title,19,selected ? Gold : Brushes.WhiteSmoke,true);
+        var title = Text(map.Title,21,selected ? Gold : Brushes.WhiteSmoke,true);
         title.TextWrapping = TextWrapping.NoWrap;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         details.Children.Add(title);
-        details.Children.Add(Text($"{map.Rows[0].Length} × {map.Rows.Length}   ·   Цель {map.Goal}   ·   Ходы {map.Moves}",15,Dim));
-        details.Margin = new Thickness(0,0,0,32);
+        details.Children.Add(Text($"{map.Rows[0].Length} × {map.Rows.Length}     ·     Цель {map.Goal}     ·     Ходы {map.Moves}",16,Dim));
+        details.Margin = new Thickness(0,0,0,37);
         line.Children.Add(details);
         var play = ButtonFor(line, () =>
         {
@@ -242,13 +245,13 @@ public partial class MainWindow
             else ChooseEntry(entry);
         });
         play.ToolTip = $"{map.Title}  ·  {revision}";
-        play.Padding = new Thickness(10,4,10,4);
+        play.Padding = new Thickness(14,4,14,4);
         play.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         if (selected) { play.BorderBrush = Frost; play.Background = Ink("#E3133949"); }
         AutomationProperties.SetName(play, "Выбрать карту " + play.ToolTip);
         var card = new Grid();
         card.Children.Add(play);
-        var versions = new DockPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(79,0,10,6) };
+        var versions = new DockPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(100,0,14,6) };
         if (!inLobby) versions.Children.Add(UpdateButton(group));
         versions.Children.Add(RevisionPicker(group,entry,inLobby));
         card.Children.Add(versions);
@@ -264,7 +267,7 @@ public partial class MainWindow
             Style = (Style)FindResource("MapRevision"),
             ItemsSource = group.Revisions.Select(Label).ToArray(),
             VerticalAlignment = VerticalAlignment.Bottom,
-            Height = 28,
+            Height = 32,
             ToolTip = "Версия карты  ·  " + Label(entry)
         };
         picker.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");

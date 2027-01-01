@@ -40,7 +40,7 @@
             </Setter>
         </Style>
         <Style x:Key="MapRevision" TargetType="ComboBox">
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="16"/>
             <Setter Property="Foreground" Value="{StaticResource Frost}"/>
             <Setter Property="MaxDropDownHeight" Value="228"/>
             <Setter Property="ItemContainerStyle">
@@ -113,7 +113,7 @@
             <Setter Property="Foreground" Value="#F2F4FF"/>
             <Setter Property="BorderBrush" Value="#59718C"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontSize" Value="18"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Padding" Value="16,10"/>
             <Setter Property="Cursor" Value="Hand"/>

@@ -11,8 +11,8 @@
         <Rectangle.Fill>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Color="#B3030C19" Offset="0"/>
-                <GradientStop Color="#99030C19" Offset="0.36"/>
-                <GradientStop Color="#00030C19" Offset="0.72"/>
+                <GradientStop Color="#A8030C19" Offset="0.44"/>
+                <GradientStop Color="#00030C19" Offset="0.76"/>
             </LinearGradientBrush>
         </Rectangle.Fill>
     </Rectangle>
@@ -43,11 +43,11 @@
                     ToolTip="Выход" Click="Quit"/>
         </StackPanel>
         <Viewbox Grid.Row="1" Margin="0,4" HorizontalAlignment="Left" VerticalAlignment="Center"
-            Stretch="Uniform" StretchDirection="Both" MaxHeight="950" MaxWidth="800">
-            <Grid Width="660" Height="690">
-                <StackPanel x:Name="Page" Width="480" HorizontalAlignment="Left" Margin="70,0,0,0"
+            Stretch="Uniform" StretchDirection="Both" MaxHeight="950" MaxWidth="1100">
+            <Grid Width="830" MinHeight="730">
+                <StackPanel x:Name="Page" Width="690" HorizontalAlignment="Left" Margin="70,0,0,0"
                     VerticalAlignment="Center">
-                    <StackPanel x:Name="Brand" Orientation="Horizontal" Margin="0,0,0,24">
+                    <StackPanel x:Name="Brand" Orientation="Horizontal" Margin="0,0,0,16">
                         <Viewbox Width="57" Height="75" Margin="0,0,17,0">
                             <Canvas Width="60" Height="80">
                                 <Path Stroke="{StaticResource Gold}" StrokeThickness="2.3"

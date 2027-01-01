@@ -51,10 +51,10 @@ public partial class MainWindow
     {
         var button = ButtonFor("Обновить", () => _ = UpdateMap(group.Title));
         button.Visibility = Visibility.Collapsed;
-        button.Margin = new Thickness(6,0,0,0);
-        button.Padding = new Thickness(8,0,8,0);
-        button.MinHeight = button.Height = 28;
-        button.FontSize = 14;
+        button.Margin = new Thickness(10,0,0,0);
+        button.Padding = new Thickness(18,0,18,0);
+        button.MinHeight = button.Height = 32;
+        button.FontSize = 16;
         button.Foreground = Gold;
         button.BorderBrush = Ink("#BD9B62");
         button.Background = Ink("#362C20");
