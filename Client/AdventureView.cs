@@ -42,7 +42,9 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Сохранить карту", Filter = SaveMapFilter, FileName = "Asterwyld-map" + MapExtension,
+            Title = "Сохранить карту", Filter = SaveMapFilter, FileName = "Asterwyld-map-" +
+                (map.Version == null ? "" : $"v{map.Version}-") +
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(MapTransfer.Encode(map)))[..8] + MapExtension,
             DefaultExt = MapExtension, AddExtension = true, OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -76,10 +78,10 @@ public partial class MainWindow
             label.Margin = new Thickness(14, 0, 0, 0);
             stats.Children.Add(label);
         }
-        var title = Text(map.Title, 17, null, true);
+        var title = Text(MapLabel(map), 17, null, true);
         title.TextWrapping = TextWrapping.NoWrap;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
-        title.ToolTip = map.Title;
+        title.ToolTip = MapLabel(map);
         stats.Children.Add(title);
         Add(stats, 6);
 

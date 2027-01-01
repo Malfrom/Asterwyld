@@ -4,6 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Online/Online.csproj" />
-    <None Include="../Maps/Ледяной перевал.asterwyld" Link="sample.asterwyld" CopyToOutputDirectory="PreserveNewest"/>
+    <None Include="../Maps/**/*" Link="Maps/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

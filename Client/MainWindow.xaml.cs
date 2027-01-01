@@ -127,8 +127,8 @@ public partial class MainWindow : Window
         DockPanel.SetDock(import, Dock.Right);
         files.Children.Add(import);
         var file = ButtonFor(chosen.Id == "adventure" && customMap != null
-            ? new TextBlock { Text = "Карты  ·  " + customMap.Title, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 288, ToolTip = customMap.Title } : "Мои карты", ShowLibrary);
+            ? new TextBlock { Text = MapLabel(customMap), TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 288, ToolTip = MapLabel(customMap) + "  ·  " + selectedMapId?[..8] } : "Мои карты", ShowLibrary);
         if (chosen.Id == "adventure") { file.BorderBrush = Frost; file.Background = Ink("#D3133949"); }
         files.Children.Add(file);
         Add(files);
@@ -294,11 +294,11 @@ public partial class MainWindow : Window
                     $"В приглашении виден IP  {address}", 15, Dim), 5);
                 var games = Catalog.Games.Where(g => g.Id != "adventure" || customMap != null).ToArray();
                 var other = games[(Array.IndexOf(games, game) + 1) % games.Length];
-                Add(ButtonFor((s.Map == null ? game.Title : ShortTitle(s.Map.Title)) + "    ⇄    Сменить",
+                Add(ButtonFor(Text((s.Map == null ? game.Title : MapLabel(s.Map)) + "    ⇄    Сменить", 17),
                     () => Act("choose", game: other.Id)), 9);
             }
             else if (s.Map is { } level)
-                Add(ButtonFor(Text(level.Title + "   ·   Сохранить в мои карты", 17), () => KeepMap(level)), 9);
+                Add(ButtonFor(Text(MapLabel(level) + "   ·   Сохранить в мои карты", 17), () => KeepMap(level)), 9);
             else Add(Text(game.Title, 24, Frost, true), 14);
             Add(Text(game.Rules, 16, Dim), 8);
             Add(Text($"Игроки  {s.Members.Length} / {Catalog.Limit}", 16, Gold), 13);

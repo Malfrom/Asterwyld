@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Asterwyld;
 
-public record MapOffer(string Title, int Bytes, string Digest);
+public record MapOffer(string Title, int Bytes, string Digest, string? Version = null);
 
 public sealed class MapTransfer
 {
@@ -21,7 +21,7 @@ public sealed class MapTransfer
     private static MapOffer Describe(AdventureMap map)
     {
         var bytes = Encode(map);
-        return new(map.Title, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
+        return new(map.Title, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), map.Version);
     }
 
     // Before approval only a bounded description is sent. No file paths travel over the network.
@@ -46,6 +46,7 @@ public sealed class MapTransfer
         {
             if (board.Offer is not { Title.Length: >= 1 and <= 60, Bytes: > 0 and <= AdventureMap.MaxBytes,
                 Digest.Length: 64 } offer || !offer.Digest.All(char.IsAsciiHexDigit) ||
+                (offer.Version != null && !AdventureMap.ValidVersion(offer.Version)) ||
                 offer.Title.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
                 throw new InvalidDataException();
             if (accepted != offer)

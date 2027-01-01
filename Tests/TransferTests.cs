@@ -11,10 +11,12 @@ internal static class TransferTests
 
     public static async Task Run()
     {
-        var map = AdventureMap.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "sample.asterwyld")));
+        var map = AdventureMap.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Maps/IcePass/1.0.0/level.asterwyld")));
+        map = map with { Version = "2.3.4" };
         var server = new PeerHost("Хост", "adventure", map);
         var join = server.Handle("test-peer", new(1, Catalog.Protocol, "Гость", null));
         var preview = join.Board!;
+        Check(preview.Offer?.Version == "2.3.4", "preview includes version before approval");
         Check(preview.Map == null && preview.Offer?.Title == map.Title, "no map in unsolicited P2P response");
         var outsider = server.Handle("stranger", new(2, Catalog.Protocol, null, new("poll",0)));
         Check(outsider.Status == 401, "identity bound to EOS peer");
@@ -63,7 +65,7 @@ internal static class TransferTests
         var welcome = await remote.Join("Player");
         Check(welcome.Board.Map == null && welcome.Board.Offer != null, "LAN preview only");
         var downloaded = await new MapTransfer().Resolve(welcome.Board, _ => true, remote.Send);
-        Check(downloaded.Map?.Rows.SequenceEqual(map.Rows) == true, "TLS map transfer");
+        Check(downloaded.Map?.Rows.SequenceEqual(map.Rows) == true && downloaded.Map.Version == "2.3.4", "TLS transfer preserves version");
         await remote.Send(new Command("leave",0));
         var board = local.Send(new("poll",0));
         board = local.Send(new("start",board.Revision));

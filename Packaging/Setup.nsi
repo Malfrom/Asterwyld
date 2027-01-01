@@ -108,7 +108,7 @@ Section "Платформа и лаунчер" Core
   !endif
   SetOutPath "$INSTDIR\Maps"
   SetOverwrite off
-  File "..\Maps\Ледяной перевал.asterwyld"
+  File "/oname=Ледяной перевал.asterwyld" "..\Maps\IcePass\1.0.0\level.asterwyld"
   File /oname=Карты-Asterwyld.txt "..\Maps\README.md"
   SetOverwrite on
   SetOutPath "$INSTDIR"

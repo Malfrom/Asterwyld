@@ -17,6 +17,34 @@ internal static class MapLibraryTests
 
     public static void Run()
     {
+        string catalog = Path.Combine(AppContext.BaseDirectory, "Maps");
+        var projects = MapReleases.Catalog(File.ReadAllBytes(Path.Combine(catalog, "catalog.json")));
+        foreach (var project in projects)
+        {
+            var history = MapReleases.History(project, File.ReadAllBytes(Path.Combine(catalog, project.Id, "versions.json")));
+            foreach (var revision in history)
+            {
+                var payload = File.ReadAllBytes(Path.Combine(catalog, revision.File(project)));
+                revision.Verify(payload);
+                if (project.Kind == "adventure")
+                {
+                    Check(revision.Read(project, payload).Version == revision.Version, "Git version and title match");
+                    try { (revision with { Version = "99.99.99" }).Read(project, payload); throw new Exception("version mismatch"); }
+                    catch (RuleError) { Check(true, "Git version mismatch rejected"); }
+                }
+                else
+                {
+                    using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(payload));
+                    using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
+                    Check(document.RootElement.GetProperty("version").GetString() == revision.Version &&
+                        document.RootElement.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
+                }
+                payload[0] ^= 1;
+                try { revision.Verify(payload); throw new Exception("accepted tampered map"); }
+                catch (RuleError) { Check(true, "Git content mismatch rejected"); }
+            }
+        }
+        Reject(() => MapReleases.Catalog("""[{"id":"../x","kind":"adventure","title":"A"}]"""u8.ToArray()), "Git path traversal");
         var temp = Directory.CreateTempSubdirectory("Asterwyld-");
         try
         {
@@ -33,6 +61,16 @@ internal static class MapLibraryTests
                 Path.GetDirectoryName(entry.DirectoryPath) == root, "duplicate, path-like title and independent copy");
             var variant = library.Import(entry.Map with { Moves = 6 });
             Check(variant.Id != entry.Id && new MapLibrary(root).List().Count == 2, "same title survives reopen");
+
+            var releases = new MapLibrary(Path.Combine(temp.FullName, "releases"));
+            var old = releases.Import(entry.Map with { Version = "1.2.0" });
+            var latest = releases.Import(entry.Map with { Version = "1.10.0" });
+            Check(releases.List().Select(x => x.Map.Version).SequenceEqual(["1.10.0","1.2.0"]),
+                "Git map releases coexist in numeric order");
+            Check(releases.Import(AdventureMap.Parse(MapTransfer.Encode(old.Map))).Id == old.Id &&
+                releases.List().Count == 2, "reimport old release without duplication");
+            releases.Delete(latest, path => Directory.Move(path, Path.Combine(temp.FullName, "new-version-bin")));
+            Check(releases.List().Single().Id == old.Id, "remove only one version of a map");
 
             static void Forbidden(string path) => throw new Exception("Unexpected recycle: " + path);
             Reject(() => library.Delete(entry with { Id = "../source" }, Forbidden), "traversal");

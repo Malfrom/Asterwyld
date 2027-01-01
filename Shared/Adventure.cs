@@ -16,6 +16,12 @@ public sealed record AdventureMap(
     [property: JsonRequired, JsonPropertyName("trapCost")] int TrapCost)
 {
     public const int MaxBytes = 16 * 1024;
+    // Omit absent metadata so legacy maps retain their exact canonical bytes and library IDs.
+    [JsonPropertyName("version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Version { get; init; }
+
+    public static bool ValidVersion(string? value) => value is { Length: >= 5 and <= 32 } &&
+        Versions.Stable(value) is { } v && v.ToString(3) == value;
     private static readonly JsonSerializerOptions FileOptions = new()
     {
         AllowDuplicateProperties = false,
@@ -44,6 +50,8 @@ public sealed record AdventureMap(
     public void Validate()
     {
         if (Format != 1) throw new RuleError("Поддерживается только формат карты 1.");
+        if (Version != null && !ValidVersion(Version))
+            throw new RuleError("Версия карты должна состоять из трёх чисел, например 1.2.0.");
         if (Title is not { Length: >= 1 and <= 60 } || Title.Trim() != Title ||
             Regex.IsMatch(Title, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))
             throw new RuleError("Название карты должно содержать от 1 до 60 символов без пробелов по краям и переносов строк.");

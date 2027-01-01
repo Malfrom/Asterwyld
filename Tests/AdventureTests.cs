@@ -25,6 +25,10 @@ internal static class AdventureTests
         static AdventureMap Parse(string text) => AdventureMap.Parse(Encoding.UTF8.GetBytes(text));
         var level = Parse(json);
         Check(level.StartIndex() == 4 && level.Title == "Шахта", "read UTF-8 map");
+        Check(level.Version == null && !System.Text.Encoding.UTF8.GetString(MapTransfer.Encode(level)).Contains("version"),
+            "legacy content and hashes preserved");
+        foreach (var bad in new [] { "1", "1.0", "v1.0.0", "1.2.3-beta", "01.2.3", "1.2.3/.." })
+            Reject<RuleError>(() => (level with { Version = bad }).Validate(), "invalid version " + bad);
         Reject<RuleError>(() => AdventureMap.Parse(new byte[AdventureMap.MaxBytes + 1]), "oversized file");
         Reject<RuleError>(() => Parse(json.Replace("title", "Title")), "wrong field case");
         Reject<RuleError>(() => Parse(json.Replace(",\"trapCost\":2", "")), "missing trapCost");

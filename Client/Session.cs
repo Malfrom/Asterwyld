@@ -41,7 +41,8 @@ public partial class MainWindow
         try
         {
             return MessageBox.Show(this,
-                $"Ведущий предлагает карту «{offer.Title}» ({offer.Bytes} байт).\n\n" +
+                $"Ведущий предлагает карту «{offer.Title}» ({offer.Bytes} байт).\n" +
+                $"{RevisionLabel(offer.Version, offer.Digest)}\n\n" +
                 "Загружайте карты только от тех, кому доверяете. Карта содержит поле и правила. " +
                 "Она останется в памяти до выхода. Сохранить файл можно отдельно.\n\n" +
                 "Загрузить карту? При отказе вы выйдете из комнаты.", "Пользовательская карта",

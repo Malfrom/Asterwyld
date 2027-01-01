@@ -67,7 +67,9 @@ public sealed class MapLibrary(string root)
             // A damaged or unrelated directory must not hide the rest of the library.
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
         }
-        return entries.OrderBy(e => e.Map.Title).ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
+        return entries.OrderBy(e => e.Map.Title)
+            .ThenByDescending(e => Versions.Stable(e.Map.Version))
+            .ThenBy(e => e.Id, StringComparer.Ordinal).ToArray();
     }
 
     public MapEntry Import(AdventureMap map)
