@@ -3,11 +3,13 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <IncludeAllContentForSelfExtract Condition="'$(PublishSingleFile)' == 'true' and '$(EnableEOS)' == 'true'">true</IncludeAllContentForSelfExtract>
     <AssemblyName>RuneHall</AssemblyName>
+    <ApplicationIcon>../Packaging/RuneHall.ico</ApplicationIcon>
     <RootNamespace>RuneHall</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Server/Server.csproj" />
+    <ProjectReference Include="../Online/Online.csproj" />
     <Resource Include="Hall.png" />
   </ItemGroup>
 </Project>

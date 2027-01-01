@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EosSdkRoot Condition="'$(EosSdkRoot)' == ''">$(MSBuildProjectDirectory)/../vendor/eos/SDK</EosSdkRoot>
+    <DefineConstants>$(DefineConstants);EOS_PLATFORM_WINDOWS_64</DefineConstants>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <Target Name="CheckSdk" BeforeTargets="PrepareForBuild" Condition="!Exists('$(EosSdkRoot)/Source/Generated/Bindings.cs')">
+    <Error Text="Загрузите EOS SDK C# согласно README или задайте EosSdkRoot."/>
+  </Target>
+  <ItemGroup>
+    <Compile Include="$(EosSdkRoot)/Source/**/*.cs" />
+    <Content Include="$(EosSdkRoot)/Bin/EOSSDK-Win64-Shipping.dll;$(EosSdkRoot)/Bin/x64/xaudio2_9redist.dll"
+             Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

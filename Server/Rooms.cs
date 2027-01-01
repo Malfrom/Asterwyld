@@ -23,13 +23,15 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             {
                 if (rooms.Count >= 1000) throw new RuleError("Сервер заполнен.");
                 if (Catalog.Find(entry.Game) is null) throw new RuleError("Выберите игру из списка.");
+                var map = PrepareMap(entry.Game, entry.Map);
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, entry.Game, deckRandom ?? Random.Shared);
+                rooms[code] = room = new Room(code, entry.Game, deckRandom ?? Random.Shared, map);
             }
             else
             {
+                if (entry.Map != null) throw new RuleError("Только ведущий может выбрать карту.");
                 if (!rooms.TryGetValue(entry.Code.Trim().ToUpperInvariant(), out var found))
                     throw new RuleError("Комната не найдена. Проверьте код и адрес сервера.");
                 room = found;
@@ -46,6 +48,18 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         }
     }
 
+    private static AdventureMap? PrepareMap(string game, AdventureMap? map)
+    {
+        if (game != "adventure")
+        {
+            if (map != null) throw new RuleError("Для этой игры карта не нужна.");
+            return null;
+        }
+        if (map == null) throw new RuleError("Выберите карту для игры.");
+        map.Validate();
+        return map with { Rows = [.. map.Rows] };
+    }
+
     public Board? Execute(string token, Command command)
     {
         lock (gate)
@@ -60,6 +74,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
                 throw new RuleError("Срок сеанса истёк. Введите код заново.", 401);
             }
             player.Seen = now;
+            if (command.Map != null && command.Action != "choose")
+                throw new RuleError("Карту можно менять только при выборе игры.");
             if (command.Action == "leave")
             {
                 Remove(room, player);
@@ -113,13 +129,16 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         public DateTimeOffset Seen { get; set; } = seen;
     }
 
-    private sealed class Room(string code, string game, Random random)
+    private sealed class Room(string code, string game, Random random, AdventureMap? initialMap)
     {
         public string Code { get; } = code;
         public List<Player> Players { get; } = [];
         public int Revision;
         public string Phase = "lobby";
         private string selected = game;
+        private AdventureMap? map = initialMap;
+        private int position = initialMap?.StartIndex() ?? 0;
+        private readonly SortedSet<int> cleared = [];
         private string message = "";
         private int turn, remaining;
         private readonly int[] deck = [1,1,2,2,3,3,4,4,5,5,6,6];
@@ -129,7 +148,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
 
         public Board Snapshot() => new(Code, Revision, selected,
             Players.Select(p => new Member(p.Id, p.Name, p.Ready)).ToArray(),
-            Phase, turn, [..visible], remaining, message);
+            Phase, turn, [..visible], remaining, message,
+            map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
 
         public void OnDeparture(Player player)
         {
@@ -143,6 +163,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             Phase = "lobby";
             foreach (var p in Players) p.Ready = false;
             turn = remaining = 0;
+            position = map?.StartIndex() ?? 0;
+            cleared.Clear();
             first = second = -1;
             Array.Clear(visible);
         }
@@ -153,6 +175,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             switch (command.Action)
             {
                 case "choose" when host && Phase == "lobby" && Catalog.Find(command.Game) != null:
+                    map = PrepareMap(command.Game!, command.Map);
                     selected = command.Game!;
                     Reset("Игра выбрана. Подтвердите готовность.");
                     break;
@@ -164,18 +187,40 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
                     if (Players.Skip(1).Any(p => !p.Ready)) throw new RuleError("Дождитесь готовности всех участников.");
                     Reset("");
                     Phase = "play";
-                    remaining = selected == "stones" ? 21 : 15;
-                    random.Shuffle(deck);
+                    remaining = map?.Moves ?? (selected == "stones" ? 21 : 15);
+                    if (selected == "pairs") random.Shuffle(deck);
                     break;
                 case "back" when host && Phase != "lobby":
                     Reset("");
                     break;
                 case "move" when Phase == "play" && Players[turn] == player:
-                    if (selected == "stones") Take(command.Value, player);
+                    if (map != null) Walk(map, command.Value);
+                    else if (selected == "stones") Take(command.Value, player);
                     else Flip(command.Value, player.Seen);
                     break;
                 default: throw new RuleError("Сейчас это действие недоступно.");
             }
+        }
+
+        private void Walk(AdventureMap level, int target)
+        {
+            if (!level.CanMove(position, target))
+                throw new RuleError("Выберите соседнюю свободную клетку по горизонтали или вертикали.");
+            position = target;
+            int width = level.Rows[0].Length;
+            char tile = level.Rows[target / width][target % width];
+            int cost = 1 + (tile == '^' ? level.TrapCost : 0);
+            remaining = Math.Max(0, remaining - cost);
+            message = tile switch
+            {
+                '*' when cleared.Add(target) => $"Собрано кристаллов — {cleared.Count}. Цель — {level.Goal}.",
+                '^' => $"Ловушка! Стоимость шага — {cost}.",
+                'E' when cleared.Count < level.Goal => $"Для выхода не хватает кристаллов — {level.Goal - cleared.Count}.",
+                _ => ""
+            };
+            if (tile == 'E' && cleared.Count >= level.Goal) Finish("Победа! Команда собрала кристаллы и дошла до выхода.");
+            else if (remaining == 0) Finish("Ходы закончились. Попробуйте ещё раз!");
+            else Next();
         }
 
         private void Take(int count, Player player)

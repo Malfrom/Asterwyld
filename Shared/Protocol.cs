@@ -10,20 +10,22 @@ public record Game(string Id, string Title, int Minimum, string Rules);
 public static class Catalog
 {
     public const int Limit = 8;
-    public const int Protocol = 1;
+    public const int Protocol = 2;
     public static readonly Game[] Games = [
         new("pairs", "Парные руны", 1, "По очереди открывайте по две руны. Найдите все шесть пар вместе за 15 ходов."),
-        new("stones", "Последний камень", 2, "В круге 21 камень. Берите по 1, 2 или 3 за ход. Кто заберёт последний, победит.")
+        new("stones", "Последний камень", 2, "В круге 21 камень. Берите по 1, 2 или 3 за ход. Кто заберёт последний, победит."),
+        new("adventure", "Карта игроков", 1, "Соберите кристаллы и доберитесь до выхода за отведённые ходы.")
     ];
     public static Game? Find(string? id) => Games.FirstOrDefault(g => g.Id == id);
 }
 
-public record Entry(string Name, string? Code, string Game, int Protocol);
+public record Entry(string Name, string? Code, string Game, int Protocol, AdventureMap? Map = null);
 public record Welcome(string Token, Guid Id, Board Board);
-public record Command(string Action, int Revision, int Value = 0, string? Game = null);
+public record Command(string Action, int Revision, int Value = 0, string? Game = null, AdventureMap? Map = null, string? AcceptMap = null);
 public record Member(Guid Id, string Name, bool Ready);
 public record Board(string Code, int Revision, string Game, Member[] Members,
-    string Phase, int Turn, int[] Cards, int Remaining, string Message);
+    string Phase, int Turn, int[] Cards, int Remaining, string Message,
+    AdventureMap? Map = null, int Position = 0, int Collected = 0, string Cleared = "", MapOffer? Offer = null);
 public record Problem(string Error);
 
 public static class Versions

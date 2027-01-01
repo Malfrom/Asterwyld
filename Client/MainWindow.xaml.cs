@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     private readonly TextBox name = new() { MaxLength = 18, Text = $"Странник{Random.Shared.Next(100, 1000)}" };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RuneHall", "name.txt");
+    private AdventureMap? customMap;
     private Game chosen = Catalog.Games[0];
     private DirectHost? host;
     private GuestConnection? guest;
@@ -80,7 +81,7 @@ public partial class MainWindow : Window
         Add(Text("Имя игрока", 16, Dim));
         Add(name, 6);
         Add(Text("Выберите игру", 16, Dim), 22);
-        foreach (var game in Catalog.Games)
+        foreach (var game in Catalog.Games.Where(g => g.Id != "adventure"))
         {
             bool active = chosen == game;
             var row = new DockPanel();
@@ -100,8 +101,12 @@ public partial class MainWindow : Window
             if (active) { option.BorderBrush = Frost; option.Background = Ink("#D3133949"); }
             Add(option);
         }
-        Add(Text(chosen.Rules, 16, Dim), 11);
-        Add(ButtonFor("Создать комнату", () => _ = Enter(null), true), 22);
+        var file = ButtonFor(chosen.Id == "adventure" && customMap != null
+            ? "Карта  ·  " + ShortTitle(customMap.Title) + "   ↗" : "Загрузить карту", LoadAdventure);
+        if (chosen.Id == "adventure") { file.BorderBrush = Frost; file.Background = Ink("#D3133949"); }
+        Add(file);
+        Add(Text(chosen.Rules, 16, Dim), 8);
+        Add(ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true), 11);
         Add(ButtonFor("Войти по приглашению", JoinPage), 10);
     }
 
@@ -110,7 +115,8 @@ public partial class MainWindow : Window
         Begin("Войти по приглашению");
         Add(Text("Имя игрока", 16, Dim), 22);
         Add(name, 6);
-        Add(Text("Вставьте приглашение от ведущего", 16, Dim), 18);
+        Add(Text(configuration == null ? "Вставьте приглашение от ведущего" :
+            "Введите код комнаты или вставьте приглашение", 16, Dim), 18);
         var field = new TextBox { MaxLength = 180, TextWrapping = TextWrapping.Wrap, Height = 110, FontSize = 16 };
         Add(field, 6);
         Add(ButtonFor("Вставить из буфера", () =>
@@ -125,7 +131,7 @@ public partial class MainWindow : Window
         field.Focus();
     }
 
-    private async Task Enter(string? invitation)
+    private async Task Enter(string? invitation, bool internet = false)
     {
         if (entering || state != null || closing) return;
         entering = true;
@@ -134,10 +140,30 @@ public partial class MainWindow : Window
         try
         {
             Welcome welcome;
-            if (invitation == null)
+            var map = chosen.Id == "adventure" ? customMap : null;
+            transfer = new MapTransfer();
+            if (internet || (invitation != null && !invitation.Trim().StartsWith("RH1/", StringComparison.Ordinal)))
+            {
+                internet = true;
+                if (invitation != null && !System.Text.RegularExpressions.Regex.IsMatch(invitation.Trim(), "^[A-Za-z2-9]{8}$"))
+                    throw new RuleError("Нужен код из 8 символов или полное приглашение RH1/.");
+                if (configuration == null) throw new RuleError("В этой сборке EOS не настроен. Для прямого входа вставьте приглашение RH1/ целиком.");
+#if WITH_EOS
+                runtime ??= new EosRuntime(configuration);
+                pulse.Start();
+                Notice.Text = "Входим в игровую сеть…";
+                await runtime.Login(name.Text).WaitAsync(TimeSpan.FromSeconds(35));
+                Notice.Text = "Открываем комнату EOS…";
+                online = new OnlineRoom(runtime);
+                welcome = await online.Open(name.Text.Trim(), chosen.Id, map, invitation);
+#else
+                throw new RuleError("Сборка поддерживает только прямые подключения.");
+#endif
+            }
+            else if (invitation == null)
             {
                 address = LocalAddresses().FirstOrDefault() ?? IPAddress.Loopback;
-                host = new DirectHost(name.Text, chosen.Id);
+                host = new DirectHost(name.Text, chosen.Id, map: map);
                 await host.StartAsync();
                 welcome = host.Owner;
             }
@@ -146,6 +172,8 @@ public partial class MainWindow : Window
                 guest = new GuestConnection(Invite.Parse(invitation));
                 welcome = await guest.Join(name.Text.Trim());
             }
+            if (!Hosting)
+                welcome = welcome with { Board = await transfer.Resolve(welcome.Board, AskForMap, RawSend) };
             if (closing) { await Disconnect(); return; }
             try
             {
@@ -163,6 +191,7 @@ public partial class MainWindow : Window
         {
             await Disconnect();
             Notice.Text = e is RuleError or FormatException ? e.Message :
+                internet ? "Сетевое соединение не установлено. Проверьте код и доступность EOS." :
                 invitation == null ? "Не удалось открыть TCP 5187. Проверьте, не создана ли уже комната на этом ПК." :
                 "Нет связи с ведущим. Проверьте приглашение, сеть и доступность TCP 5187.";
         }
@@ -211,7 +240,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            Clipboard.SetText(new Invite(address, state!.Code, host!.Pin).ToString());
+            Clipboard.SetText(online != null ? state!.Code : new Invite(address, state!.Code, host!.Pin).ToString());
             Notice.Text = "Скопировано. Отправьте приглашение друзьям лично.";
         }
         catch { Notice.Text = "Буфер обмена занят. Повторите попытку."; }
@@ -223,21 +252,25 @@ public partial class MainWindow : Window
         var game = Catalog.Find(s.Game)!;
         if (s.Phase == "lobby")
         {
-            Begin("Комната  " + s.Code);
-            if (host != null)
+            Begin(online == null ? "Локальная комната" : "Код  " + s.Code);
+            if (Hosting)
             {
                 var row = new DockPanel();
                 var edit = ButtonFor("Адрес", AddressPage);
                 edit.Margin = new Thickness(10, 7, 0, 0);
                 DockPanel.SetDock(edit, Dock.Right);
-                row.Children.Add(edit);
-                row.Children.Add(ButtonFor("Скопировать приглашение", CopyInvite));
+                if (online == null) row.Children.Add(edit);
+                row.Children.Add(ButtonFor(online == null ? "Скопировать приглашение" : "Скопировать код", CopyInvite));
                 Add(row, 4);
-                Add(Text(IPAddress.IsLoopback(address) ? "Только этот ПК. Для друзей выберите «Адрес»." :
+                if (online == null) Add(Text(IPAddress.IsLoopback(address) ? "Только этот ПК. Для друзей выберите «Адрес»." :
                     $"В приглашении виден IP  {address}", 15, Dim), 5);
-                var other = Catalog.Games.Single(g => g != game);
-                Add(ButtonFor(game.Title + "    ⇄    Сменить", () => Act("choose", game: other.Id)), 13);
+                var games = Catalog.Games.Where(g => g.Id != "adventure" || customMap != null).ToArray();
+                var other = games[(Array.IndexOf(games, game) + 1) % games.Length];
+                Add(ButtonFor((s.Map == null ? game.Title : ShortTitle(s.Map.Title)) + "    ⇄    Сменить",
+                    () => Act("choose", game: other.Id)), 9);
             }
+            else if (s.Map is { } level)
+                Add(ButtonFor(ShortTitle(level.Title) + "   ·   Сохранить карту", () => SaveAdventure(level)), 9);
             else Add(Text(game.Title, 24, Frost, true), 14);
             Add(Text(game.Rules, 16, Dim), 8);
             Add(Text($"Игроки  {s.Members.Length} / {Catalog.Limit}", 16, Gold), 13);
@@ -250,7 +283,7 @@ public partial class MainWindow : Window
                 row.Children.Add(Text(p.Name + (p.Id == me ? "  (вы)" : ""), 17));
                 Add(row, 3);
             }
-            if (host != null)
+            if (Hosting)
             {
                 bool enough = s.Members.Length >= game.Minimum;
                 bool ready = s.Members.Skip(1).All(p => p.Ready);
@@ -270,7 +303,12 @@ public partial class MainWindow : Window
             bool mine = s.Phase == "play" && active.Id == me;
             Add(Text(s.Phase == "end" ? s.Message : s.Phase == "reveal" ? "Сравниваем руны…" :
                 mine ? "Ваш ход" : "Ходит " + active.Name, 23, Frost), 18);
-            if (game.Id == "pairs")
+            if (game.Id == "adventure")
+            {
+                DrawAdventure(s, mine);
+                if (s.Phase == "play") Notice.Text = s.Message;
+            }
+            else if (game.Id == "pairs")
             {
                 Add(Text("Осталось ходов  " + s.Remaining, 17, Dim), 7);
                 var cells = new UniformGrid { Columns = 4, Rows = 3, Height = 260 };
@@ -310,8 +348,8 @@ public partial class MainWindow : Window
                 Add(moves, 10);
                 if (s.Phase != "end") Add(Text(s.Message, 16, Dim), 6);
             }
-            if (host != null) Add(ButtonFor("Вернуться в лобби", () => Act("back")), 20);
+            if (Hosting) Add(ButtonFor("Вернуться в лобби", () => Act("back")), 20);
         }
-        Add(ButtonFor(host != null ? "Закрыть комнату" : "Выйти из комнаты", () => _ = Leave()), 10);
+        Add(ButtonFor(Hosting ? "Закрыть комнату" : "Выйти из комнаты", () => _ = Leave()), 10);
     }
 }

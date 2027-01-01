@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Server/Server.csproj" />
+    <ProjectReference Include="../Online/Online.csproj" />
+    <None Include="../Maps/Ледяной перевал.runehall" Link="sample.runehall" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

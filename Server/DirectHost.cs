@@ -13,9 +13,9 @@ public sealed class DirectHost : IAsyncDisposable
     public Welcome Owner { get; }
     public string Pin { get; }
 
-    public DirectHost(string name, string game, int port = Invite.Port, bool loopback = false)
+    public DirectHost(string name, string game, int port = Invite.Port, bool loopback = false, AdventureMap? map = null)
     {
-        Owner = rooms.Enter(new Entry(name, null, game, Catalog.Protocol));
+        Owner = rooms.Enter(new Entry(name, null, game, Catalog.Protocol, map));
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=RuneHall", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var ephemeral = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
@@ -64,15 +64,16 @@ public sealed class DirectHost : IAsyncDisposable
         });
         app.MapPost("/enter", (Entry entry) =>
         {
-            if (entry.Code is null) throw new RuleError("Нужно приглашение.");
+            if (entry.Code is null || entry.Map != null) throw new RuleError("Нужно приглашение.");
             rooms.Sweep();
-            return rooms.Enter(entry);
+            var joined = rooms.Enter(entry);
+            return joined with { Board = MapTransfer.ForPeer(joined.Board) };
         }).RequireRateLimiting("entry");
         app.MapPost("/command", (Command command, HttpRequest http) =>
         {
             var auth = http.Headers.Authorization.ToString();
             var board = rooms.Execute(auth.StartsWith("Bearer ") ? auth[7..] : "", command);
-            return board is null ? Results.NoContent() : Results.Ok(board);
+            return board is null ? Results.NoContent() : Results.Ok(MapTransfer.ForPeer(board, command.AcceptMap));
         }).RequireRateLimiting("game");
     }
 

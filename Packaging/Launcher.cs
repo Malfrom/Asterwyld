@@ -1,0 +1,267 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("RuneHall Launcher")]
+[assembly: AssemblyCompany("Malfrom")]
+[assembly: AssemblyProduct("RuneHall")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+internal sealed class ReleaseInfo
+{
+    public string tag_name { get; set; }
+    public bool draft { get; set; }
+    public bool prerelease { get; set; }
+    public Asset[] assets { get; set; }
+    public sealed class Asset
+    {
+        public string name { get; set; }
+        public string digest { get; set; }
+        public string browser_download_url { get; set; }
+        public long size { get; set; }
+    }
+}
+
+internal static class Updater
+{
+    private const string Api = "https://api.github.com/repos/Malfrom/RuneHall/releases/latest";
+    private const string Assets = "https://github.com/Malfrom/RuneHall/releases/download/";
+    private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+    private static readonly string BaseGame = Path.Combine(Root, "Game", "RuneHall.exe");
+    private static readonly string Updates = Path.Combine(Root, "Update");
+    private static readonly string Updated = Path.Combine(Updates, "RuneHall.exe");
+    private static readonly string Manifest = Path.Combine(Updates, "sha256.txt");
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+        var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("RuneHallLauncher/1.0");
+        client.Timeout = TimeSpan.FromMinutes(5);
+        client.MaxResponseContentBufferSize = 1024 * 1024;
+        return client;
+    }
+
+    private static bool Matches(string path, string digest)
+    {
+        if (!File.Exists(path) || digest == null || !Regex.IsMatch(digest, @"\A[a-fA-F0-9]{64}\z")) return false;
+        using (var file = File.OpenRead(path))
+        using (var sha = SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "")
+                .Equals(digest, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static Version VersionOf(string file)
+    {
+        var v = FileVersionInfo.GetVersionInfo(file);
+        return new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart);
+    }
+
+    private static string Local()
+    {
+        string game = null;
+        try { if (Matches(BaseGame, Bundle.Digest)) game = BaseGame; }
+        catch (IOException) { }
+        try
+        {
+            if (File.Exists(Manifest) && new FileInfo(Manifest).Length <= 100 &&
+                Matches(Updated, File.ReadAllText(Manifest).Trim()) &&
+                (game == null || VersionOf(Updated) >= VersionOf(game))) game = Updated;
+        }
+        catch (IOException) { }
+        return game;
+    }
+
+    private static async Task<HttpResponseMessage> AssetResponse(string url, CancellationToken token)
+    {
+        var uri = new Uri(url);
+        for (int i = 0; i < 5; i++)
+        {
+            if (uri.Scheme != "https" || !uri.IsDefaultPort ||
+                !(uri.Host == "github.com" || uri.Host == "release-assets.githubusercontent.com" ||
+                  uri.Host == "objects.githubusercontent.com" || uri.Host == "github-releases.githubusercontent.com"))
+                throw new InvalidDataException();
+            var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+            if (response.StatusCode == HttpStatusCode.OK) return response;
+            using (response)
+            {
+                if ((int)response.StatusCode < 300 || (int)response.StatusCode >= 400 ||
+                    response.Headers.Location == null) throw new InvalidDataException();
+                uri = new Uri(uri, response.Headers.Location);
+            }
+        }
+        throw new InvalidDataException();
+    }
+
+    private static void Replace(string temporary, string target)
+    {
+        if (File.Exists(target)) File.Replace(temporary, target, null);
+        else File.Move(temporary, target);
+    }
+
+    internal static async Task<string> Prepare(Action<string,int> progress, CancellationToken token,
+        bool offline = false, bool strict = false)
+    {
+        progress("Проверяем файлы игры…", -1);
+        string current = await Task.Run(() => Local(), token);
+        if (offline) return current;
+        string part = Path.Combine(Updates, "RuneHall.part");
+        string info = Manifest + ".part";
+        try
+        {
+            progress("Проверяем обновления…", -1);
+            ReleaseInfo release;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                using (var response = await Http.GetAsync(Api, timeout.Token))
+                {
+                    response.EnsureSuccessStatusCode();
+                    var json = await response.Content.ReadAsStringAsync();
+                    release = new JavaScriptSerializer().Deserialize<ReleaseInfo>(json);
+                }
+            }
+            if (release == null || release.draft || release.prerelease ||
+                !Regex.IsMatch(release.tag_name ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+                throw new InvalidDataException();
+            var version = Version.Parse(release.tag_name.Substring(1));
+            var asset = release.assets.Single(a => a.name == "RuneHall.exe");
+            if (asset.browser_download_url != Assets + release.tag_name + "/RuneHall.exe" ||
+                !Regex.IsMatch(asset.digest ?? "", @"\Asha256:[0-9a-f]{64}\z") ||
+                asset.size <= 0 || asset.size > 536870912) throw new InvalidDataException();
+            var expected = asset.digest.Substring(7);
+            if (current != null && (VersionOf(current) > version ||
+                (VersionOf(current) == version && await Task.Run(() => Matches(current, expected), token))))
+                return current;
+
+            Directory.CreateDirectory(Updates);
+            progress("Загружаем RuneHall " + version, 0);
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromMinutes(8));
+                using (var response = await AssetResponse(asset.browser_download_url, timeout.Token))
+                using (var stream = await response.Content.ReadAsStreamAsync())
+                using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+                {
+                    var bytes = new byte[81920];
+                    int last = -1;
+                    while (true)
+                    {
+                        int n = await stream.ReadAsync(bytes, 0, bytes.Length, timeout.Token);
+                        if (n == 0) break;
+                        if (output.Length + n > asset.size) throw new InvalidDataException();
+                        await output.WriteAsync(bytes, 0, n, timeout.Token);
+                        int percent = (int)(100 * output.Length / asset.size);
+                        if (last != percent) progress("Загружаем RuneHall " + version + "   " + percent + "%", last = percent);
+                    }
+                    if (output.Length != asset.size) throw new InvalidDataException();
+                }
+            }
+            progress("Проверяем загруженную версию…", -1);
+            if (!await Task.Run(() => Matches(part, expected), token) || VersionOf(part) != version)
+                throw new InvalidDataException();
+            token.ThrowIfCancellationRequested();
+            File.WriteAllText(info, expected);
+            Replace(part, Updated);
+            Replace(info, Manifest);
+            return Updated;
+        }
+        catch (Exception) when (!token.IsCancellationRequested && !strict)
+        {
+            progress("Обновление недоступно. Проверяем локальную копию…", -1);
+            await Task.Delay(900, token);
+            return await Task.Run(() => Local(), token);
+        }
+        finally
+        {
+            try { File.Delete(part); File.Delete(info); } catch (IOException) { }
+        }
+    }
+}
+
+internal sealed class Launcher : Form
+{
+    private readonly Label status;
+    private readonly ProgressBar bar;
+    private readonly CancellationTokenSource cancel = new CancellationTokenSource();
+
+    private Launcher()
+    {
+        Text = "RuneHall";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        StartPosition = FormStartPosition.CenterScreen;
+        MaximizeBox = false;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(480, 190);
+        BackColor = Color.FromArgb(8, 24, 42);
+        Controls.Add(new Label { Text = "RuneHall", Location = new Point(28, 22), AutoSize = true,
+            Font = new Font("Georgia", 28), ForeColor = Color.FromArgb(242,211,155) });
+        status = new Label { Location = new Point(32, 90), Size = new Size(420, 50),
+            Font = new Font("Segoe UI", 11), ForeColor = Color.WhiteSmoke };
+        bar = new ProgressBar { Location = new Point(34, 145), Size = new Size(410, 8) };
+        Controls.Add(status);
+        Controls.Add(bar);
+        FormClosing += (s,e) => cancel.Cancel();
+        Shown += Start;
+    }
+
+    private async void Start(object sender, EventArgs args)
+    {
+        try
+        {
+            var game = await Updater.Prepare((text, value) =>
+            {
+                if (IsDisposed) return;
+                status.Text = text;
+                bar.Style = value < 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+                if (value >= 0) bar.Value = value;
+            }, cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if (game == null) throw new InvalidDataException();
+            Process.Start(new ProcessStartInfo(game) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(game) });
+        }
+        catch (Exception)
+        {
+            if (!cancel.IsCancellationRequested)
+                MessageBox.Show(this, "Не удалось запустить проверенную копию RuneHall. Проверьте подключение и свободное место или повторите установку.",
+                    "RuneHall", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { if (!IsDisposed) Close(); }
+    }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        bool acquired;
+        using (var guard = new Mutex(true, @"Local\RuneHall.Updater", out acquired))
+        {
+            if (!acquired) return 2;
+            if (args.Length == 1 && (args[0] == "--check-only" || args[0] == "--offline-check"))
+            {
+                try
+                {
+                    return Updater.Prepare((_,__) => { }, CancellationToken.None, args[0] == "--offline-check", true)
+                        .GetAwaiter().GetResult() == null ? 3 : 0;
+                }
+                catch (Exception) { return 4; }
+            }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new Launcher());
+            return 0;
+        }
+    }
+}

@@ -12,7 +12,55 @@ namespace RuneHall;
 
 public partial class MainWindow
 {
-    private Task<Board?> Send(Command cmd) => host != null
+    private readonly EosConfig? configuration = EosConfig.Read();
+    private readonly System.Windows.Threading.DispatcherTimer pulse = new() { Interval = TimeSpan.FromMilliseconds(20) };
+#if WITH_EOS
+    private EosRuntime? runtime;
+#endif
+    private IOnlineRoom? online;
+    private bool Hosting => host != null || online?.Hosting == true;
+    private MapTransfer transfer = new();
+    private bool confirming;
+    private static string ShortTitle(string value) =>
+        new System.Globalization.StringInfo(value) is { LengthInTextElements: > 21 } info
+            ? info.SubstringByTextElements(0, 20) + "…" : value;
+
+    private void ChooseNetwork()
+    {
+        Begin("Создать комнату");
+        Add(Text("Для игры через интернет достаточно отправить друзьям код. Гостевой профиль создаётся через Epic Online Services.", 17, Dim), 24);
+        Add(ButtonFor("Через интернет", () => _ = Enter(null, true), true), 12);
+        Add(Text("Для игры в одной сети можно подключиться напрямую по приглашению с IP-адресом.", 17, Dim), 24);
+        Add(ButtonFor("Прямое подключение", () => _ = Enter(null)), 12);
+        Add(ButtonFor("Назад", Home), 28);
+    }
+
+    private bool AskForMap(MapOffer offer)
+    {
+        confirming = true;
+        try
+        {
+            return MessageBox.Show(this,
+                $"Ведущий предлагает карту «{offer.Title}» ({offer.Bytes} байт).\n\n" +
+                "Загружайте карты только от тех, кому доверяете. Карта содержит поле и правила. " +
+                "Она останется в памяти до выхода. Сохранить файл можно отдельно.\n\n" +
+                "Загрузить карту? При отказе вы выйдете из комнаты.", "Пользовательская карта",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+        finally { confirming = false; }
+    }
+
+    private async Task<Board?> Send(Command cmd)
+    {
+        var current = transfer;
+        var local = Hosting;
+        var session = generation;
+        var board = await RawSend(cmd);
+        if (board == null || local || session != generation) return board;
+        return await current.Resolve(board, AskForMap, RawSend);
+    }
+
+    private Task<Board?> RawSend(Command cmd) => online != null ? online.Send(cmd) : host != null
         ? Task.FromResult<Board?>(host.Send(cmd))
         : guest!.Send(cmd);
 
@@ -27,7 +75,7 @@ public partial class MainWindow
 
     private async Task Poll()
     {
-        if (polling || playingAction || state == null) return;
+        if (polling || playingAction || confirming || state == null) return;
         int session = generation;
         polling = true;
         try
@@ -38,6 +86,7 @@ public partial class MainWindow
         catch (Exception e)
         {
             if (session != generation) return;
+            if (e is RuleError { Status: 403 }) { await Leave(e.Message); return; }
             if (e is RuleError { Status: 401 } or InvalidDataException || DateTime.UtcNow - lastSuccess > TimeSpan.FromSeconds(45))
             {
                 await Leave("Связь с комнатой потеряна. Попросите новое приглашение.");
@@ -58,7 +107,7 @@ public partial class MainWindow
         try
         {
             Board? next;
-            try { next = await Send(new Command(action, before.Revision, value, game)); }
+            try { next = await Send(new Command(action, before.Revision, value, game, game == "adventure" ? customMap : null)); }
             catch (RuleError e) when (e.Status == 409 && action == "ready" && session == generation)
             {
                 next = await Send(new Command("poll", 0));
@@ -71,6 +120,7 @@ public partial class MainWindow
         }
         catch (Exception e)
         {
+            if (session == generation && e is RuleError { Status: 403 }) { await Leave(e.Message); return; }
             if (session == generation)
                 Notice.Text = e is RuleError ? e.Message : "Нет подтверждения от ведущего. Проверьте состояние игры.";
         }
@@ -81,11 +131,13 @@ public partial class MainWindow
     {
         timer.Stop();
         generation++;
+        var network = online;
         var local = host;
         var remote = guest;
         host = null;
         guest = null;
         state = null;
+        transfer = new();
         editing = failedPoll = false;
         try
         {
@@ -94,12 +146,23 @@ public partial class MainWindow
         }
         catch (Exception) { /* Сессию отключившегося гостя удалит ведущий. */ }
         finally { remote?.Dispose(); }
+        if (network != null)
+        {
+            if (!network.Hosting)
+            {
+                try { await network.Send(new Command("leave", 0)).WaitAsync(TimeSpan.FromSeconds(1)); }
+                catch (Exception) { }
+            }
+            online = null;
+            try { await network.DisposeAsync(); }
+            catch (Exception) { /* Network teardown is best-effort. */ }
+        }
     }
 
     private async Task Leave(string? reason = null)
     {
         if (state == null) return;
-        if (reason == null && host != null && state.Members.Length > 1 && !ConfirmClose()) return;
+        if (reason == null && Hosting && state.Members.Length > 1 && !ConfirmClose()) return;
         Body.IsEnabled = false;
         await Disconnect();
         Home();
@@ -113,7 +176,7 @@ public partial class MainWindow
     private async void ClosingApp(object? sender, CancelEventArgs args)
     {
         if (closing) return;
-        if (host != null && state?.Members.Length > 1 && !ConfirmClose()) { args.Cancel = true; return; }
+        if (Hosting && state?.Members.Length > 1 && !ConfirmClose()) { args.Cancel = true; return; }
         closing = true;
         if (state == null) return;
         args.Cancel = true;
@@ -157,7 +220,18 @@ public partial class MainWindow
     }
 
     private bool update;
-    private void OnLaunch(object sender, RoutedEventArgs args) => CheckRelease(sender, args);
+    private void OnLaunch(object sender, RoutedEventArgs args)
+    {
+#if WITH_EOS
+        pulse.Tick += (_, _) =>
+        {
+            try { runtime?.Tick(); online?.Pump(); }
+            catch (RuleError e) { Notice.Text = e.Message; }
+        };
+        Closed += (_, _) => { pulse.Stop(); runtime?.Dispose(); };
+#endif
+        CheckRelease(sender, args);
+    }
 
     private async void CheckRelease(object sender, RoutedEventArgs args)
     {

@@ -15,9 +15,11 @@ static async Task Reject(Func<Task> action, string label, int status = 400)
 Check(Versions.Stable("v0.10.0") > Versions.Stable("v0.9.9") &&
     Versions.Stable("v0.2.0-beta") == null, "stable versions");
 
+AdventureTests.Run();
+await TransferTests.Run();
 var clock = new TestClock();
 var rooms = new Rooms(clock);
-var solo = rooms.Enter(new("Ведущий", null, "pairs", 1));
+var solo = rooms.Enter(new("Ведущий", null, "pairs", Catalog.Protocol));
 var board = rooms.Execute(solo.Token, new("start", solo.Board.Revision))!;
 var seen = new Dictionary<int, int>();
 while (board.Phase != "end")
@@ -37,12 +39,12 @@ while (board.Phase != "end")
 }
 Check(board.Cards.All(c => c != 0) && board.Message.Contains("Победа"), "pairs completed with visible information");
 rooms.Execute(solo.Token, new("back", board.Revision));
-var guest = rooms.Enter(new("Друг", board.Code, "", 1));
+var guest = rooms.Enter(new("Друг", board.Code, "", Catalog.Protocol));
 clock.Advance(46);
 rooms.Sweep();
 Check(rooms.Execute(solo.Token, new("poll", 0))!.Members.Length == 1, "idle guest expires");
 await Reject(() => Task.FromResult(rooms.Execute(guest.Token, new("poll", 0))), "expired token", 401);
-guest = rooms.Enter(new("Друг", board.Code, "", 1));
+guest = rooms.Enter(new("Друг", board.Code, "", Catalog.Protocol));
 board = rooms.Execute(guest.Token, new("ready", guest.Board.Revision))!;
 board = rooms.Execute(solo.Token, new("start", board.Revision))!;
 clock.Advance(45);
@@ -54,16 +56,16 @@ board = rooms.Execute(solo.Token, new("poll", 0))!;
 Check(board.Phase == "lobby" && board.Members.Length == 1 && board.Message.Contains("прервана"),
     "expiry during play removes guest and cancels game");
 await Reject(() => Task.FromResult(rooms.Execute(guest.Token, new("poll", 0))), "expired guest token removed", 401);
-for (var i = 0; i < 7; ++i) rooms.Enter(new("Player" + i, board.Code, "", 1));
-await Reject(() => Task.FromResult(rooms.Enter(new("Extra", board.Code, "", 1))), "room capacity");
+for (var i = 0; i < 7; ++i) rooms.Enter(new("Player" + i, board.Code, "", Catalog.Protocol));
+await Reject(() => Task.FromResult(rooms.Enter(new("Extra", board.Code, "", Catalog.Protocol))), "room capacity");
 
 // A fixed shuffle makes it possible to repeat a known mismatch until the last turn.
 var pairs = new Rooms(clock, new Random(42));
-var leader = pairs.Enter(new("Первый", null, "pairs", 1));
-var partner = pairs.Enter(new("Второй", leader.Board.Code, "", 1));
+var leader = pairs.Enter(new("Первый", null, "pairs", Catalog.Protocol));
+var partner = pairs.Enter(new("Второй", leader.Board.Code, "", Catalog.Protocol));
 board = pairs.Execute(partner.Token, new("ready", partner.Board.Revision))!;
 board = pairs.Execute(leader.Token, new("start", board.Revision))!;
-await Reject(() => Task.FromResult(pairs.Enter(new("Третий", board.Code, "", 1))), "no joining during play");
+await Reject(() => Task.FromResult(pairs.Enter(new("Третий", board.Code, "", Catalog.Protocol))), "no joining during play");
 await Reject(() => Task.FromResult(pairs.Execute(leader.Token, new("move", board.Revision, 12))), "invalid card index");
 board = pairs.Execute(leader.Token, new("move", board.Revision, 0))!;
 Check(board.Remaining == 15 && board.Turn == 0 && board.Cards.Count(c => c != 0) == 1, "first flip keeps turn");

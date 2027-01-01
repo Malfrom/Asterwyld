@@ -81,8 +81,8 @@ public sealed class GuestConnection : IDisposable
             throw new RuleError(problem.Error, (int)response.StatusCode);
         }
         var result = await ReadResponse<T>(response.Content);
-        if (result is Welcome welcome) ValidateBoard(welcome.Board, welcome.Id);
-        else if (result is Board board) ValidateBoard(board, memberId);
+        if (result is Welcome welcome) ValidateBoard(welcome.Board, welcome.Id, invite.Code);
+        else if (result is Board board) ValidateBoard(board, memberId, invite.Code);
         else throw new InvalidDataException();
         return result;
     }
@@ -96,12 +96,12 @@ public sealed class GuestConnection : IDisposable
     private static bool ValidMessage(string? text) =>
         text is { Length: <= 256 } && !text.Any(char.IsControl);
 
-    private void ValidateBoard(Board? board, Guid guestId)
+    public static void ValidateBoard(Board? board, Guid guestId, string code)
     {
-        if (board == null || board.Code != invite.Code || board.Revision < 1 || Catalog.Find(board.Game) == null ||
+        if (board == null || board.Code != code || board.Revision < 1 || Catalog.Find(board.Game) == null ||
             board.Members is not { Length: >= 2 and <= Catalog.Limit } || !ValidMessage(board.Message) ||
             board.Turn < 0 || board.Turn >= board.Members.Length || board.Cards is not { Length: 12 } ||
-            board.Cards.Any(i => i is < 0 or > 6) || board.Remaining is < 0 or > 21 ||
+            board.Cards.Any(i => i is < 0 or > 6) || board.Remaining is < 0 or > 999 ||
             board.Phase is not ("lobby" or "play" or "end" or "reveal"))
             throw new InvalidDataException();
 

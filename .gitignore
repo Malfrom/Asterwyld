@@ -9,3 +9,8 @@ obj/
 dist/
 *.pfx
 *.pem
+vendor/
+**/eos.local.json
+**/eos.*.local.json
+*.zip
+*.dll
