@@ -154,7 +154,7 @@ for(const [kind,id,helpers] of [
   }
   if(id==='A034')assert.equal(h.regen,regen+h.maxHp*.01)
   if(id==='A004'){
-   const d=copy.heroes[kind],raw=d.damage+(d.sides+1)*d.dice/2+h[d.primary]*copy.rules.attackPerPoint
+   const d=copy.heroes[kind],raw=d.damage+(d.sides+1)*d.dice/2+Math.floor(h[d.primary]*copy.rules.attackPerPoint)
    assert.equal(h.damage,Math.round(raw*(1.5+n*.5)))
   }
  }

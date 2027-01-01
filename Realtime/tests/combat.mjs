@@ -77,7 +77,8 @@ const trainee=s.heroes[0],victim={hp:1e8,x:105,y:-8700}
 let hit=0
 kit.stats(trainee)
 kit.attack(trainee,{...ctx,heroes:[trainee],enemies:[victim],hit:(a,e,n)=>hit=n},victim)
-assert.equal(hit,trainee.damage*2)
+// At .01 both dice roll one and the critical hit doubles the minimum.
+assert.equal(hit,trainee.damageMin*2)
 assert(cmd(0,'buy',{shop:'ngme',item:'pghe'}))
 assert(trainee.gold<1e9&&cmd(0,'practice'))
 assert.equal(trainee.gold,1e9)

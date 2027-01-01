@@ -203,7 +203,7 @@ for(const [kind,id,helpers] of [['Hblm','A00R',['AId5']],['Udre','A034',['A03E',
     assert.equal(ally.armor,armorBefore)
   }
   if(kind==='H000'){
-    const d=map.heroes[kind],raw=d.damage+(d.sides+1)*d.dice/2+h[d.primary]*map.rules.attackPerPoint
+    const d=map.heroes[kind],raw=d.damage+(d.sides+1)*d.dice/2+Math.floor(h[d.primary]*map.rules.attackPerPoint)
     assert.equal(h.damage,Math.round(raw*3.5))
   }
 }

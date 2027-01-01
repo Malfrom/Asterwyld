@@ -42,7 +42,10 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  const base={...fixed(map.core),hp:map.fixed[map.core].hp,maxHp:map.fixed[map.core].hp,attack:0,shield:0}
  if(combat){
   base.kind=map.fixed[map.core].kind
-  base.armor=map.types[base.kind].armor
+  const building=map.types[base.kind]
+  const levels=Object.values(map.fixed[map.core].armorLevels??{}).reduce((sum,n)=>sum+n,0)
+  base.armor=building.armor+levels*(building.armorPerLevel??0)
+  base.mana=base.maxMana=building.mana??0
  }
  const s={time:0,mode,phase:'fight',stage:'defense',heroes:[],enemies:[],core:base,summons:[],drops:[],open:[],completed:[],fx:[],notes:[],seq:0,wave:0,tier:1,deadline:0,targets:[],event:null,shops:[],lanes:players.length,defense:false,roomWins:[]}
  const nav=navigation(map,s.open)

@@ -2,7 +2,7 @@
 import {cues} from './cues.mjs'
 import {validDraft} from './draft.mjs'
 import {visibleState,visionPacket,validVision} from './vision.mjs'
-const keys='id name kind x y hp maxHp mana maxMana level xp next points gold lumber score kills raids damage armor move range interval attack respawn moving facing auto room arena formReady form notice noticeAt noticeSeq benched index focus'.split(' ')
+const keys='id name kind x y hp maxHp mana maxMana level xp next points gold lumber score kills raids damage damageMin damageMax armor move range interval attack respawn moving facing auto room arena formReady form notice noticeAt noticeSeq benched index focus'.split(' ')
 const copy=(src,keys)=>Object.fromEntries(keys.map(k=>[k,src[k]]))
 const finite=(x,max=1e12)=>Number.isFinite(x)&&Math.abs(x)<=max
 const xy=p=>p&&finite(p.x,22000)&&finite(p.y,22000)
@@ -66,6 +66,8 @@ export function unpack(s,players,map,roster,goods){
  if(!list(s.heroes,8,h=>{
   if(!xy(h)||!str(h.kind,12)||!Object.hasOwn(roster.heroes,h.kind)||!str(h.name,32)||!players.some(p=>p.id===h.id)||ids.has(h.id))return false
   ids.add(h.id)
+  if((h.damageMin!==undefined||h.damageMax!==undefined)&&
+    (!finite(h.damageMin)||!finite(h.damageMax)||h.damageMin>h.damage||h.damageMax<h.damage))return false
   if(h.penalty!==undefined&&(!finite(h.penalty)||h.penalty<s.time||h.penalty>s.time+60))return false
   if(h.departed!==undefined&&(!map.departures||!h.index||h.departed!==true||!h.benched||h.hp!==0))return false
   if(s.draft&&(!Number.isInteger(h.index)||players[h.index]?.id!==h.id))return false

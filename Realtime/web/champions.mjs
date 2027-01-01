@@ -23,6 +23,10 @@ const toggle=new Set(['burn','shot'])
 
 export function createChampions(roster,enabled=()=>true){
   const {heroes,labels={},rules:r,spellRules:rules={}}=roster
+  if(r.rollWeaponDice)for(const d of Object.values(heroes)){
+    if(!Number.isInteger(d.dice??0)||d.dice<0||d.dice>64||
+      d.dice&&(!Number.isSafeInteger(d.sides)||d.sides<1))throw TypeError('Неверные параметры урона оружия')
+  }
   // A map can define conditional skills without assigning them to any hero.
   const skills={...roster.skills}
   for(const [id,binding] of Object.entries(rules.learn??{}))if(binding.skill)skills[id]??=binding.skill
@@ -222,8 +226,14 @@ export function createChampions(roster,enabled=()=>true){
     if(wasMana!=null && h.mana!=null)h.mana=clamp(h.mana+Math.max(0,h.maxMana-wasMana),0,h.maxMana)
     h.armor=d.armor+r.armorBase+r.armorPerAgi*h.agi+(b.armor??0)
     h.range=Math.max(b.range??0,d.range)
-    const weapon=d.damage+(d.dice??0)*((d.sides??0)+1)/2
-    h.damage=Math.round((weapon+h[d.primary]*r.attackPerPoint+(b.damage??0))*(1+(b.damageRate??0)+(h.range>200?b.ranged??0:0)))
+    const dice=d.dice??0,sides=d.sides??0
+    st.power=d.damage+attribute(h[d.primary])+(b.damage??0)
+    st.rate=1+(b.damageRate??0)+(h.range>200?b.ranged??0:0)
+    h.damage=Math.round((st.power+dice*(sides+1)/2)*st.rate)
+    if(r.rollWeaponDice){
+      h.damageMin=Math.round((st.power+dice)*st.rate)
+      h.damageMax=Math.round((st.power+dice*sides)*st.rate)
+    }
     h.move=clamp((d.move+r.movePerAgi*h.agi+(b.move??0))*(1+(b.moveRate??0)),1,r.maxMove)
     h.interval=d.interval/clamp(1+r.speedPerAgi*h.agi+(b.speed??0),.1,r.maxSpeed)
     h.regen=d.regen+(r.regenPerStr??0)*h.str+(b.regen??0)+h.maxHp*(b.regenRate??0)
@@ -330,17 +340,28 @@ export function createChampions(roster,enabled=()=>true){
     st.corpses.push({...pos(e),room:e.room||0,power:e.damage??h.damage,left:60})
     if(st.corpses.length>1000)st.corpses.shift()
   }
+  function attribute(value){
+    const bonus=value*r.attackPerPoint
+    return r.rollWeaponDice?Math.floor(bonus):bonus
+  }
+  function weaponHit(h,ctx){
+    if(!r.rollWeaponDice)return h.damage
+    const d=heroes[h.kind],st=state(h),random=ctx.random??Math.random
+    let power=st.power
+    for(let i=0;i<d.dice;i++)power+=1+Math.floor(random()*d.sides)
+    return Math.round(power*st.rate)
+  }
   function attack(h,ctx,e){
     if(!canAttack(h,ctx,e))return false
     const b=state(h).mods,roll=p=>p>0&&(ctx.random??Math.random)()<p
     if(b.split)return false
     if(friendly(h,ctx,e)){
-      e.hp=Math.max(0,e.hp-h.damage*armorFactor(e.armor??0))
+      e.hp=Math.max(0,e.hp-weaponHit(h,ctx)*armorFactor(e.armor??0))
       fx(ctx,'hit',e)
       return true
     }
     if(e.disarmedUntil>ctx.time)return false
-    let amount=h.damage*(roll(b.critChance)?b.crit:1)
+    let amount=weaponHit(h,ctx)*(roll(b.critChance)?b.crit:1)
     if(b.stealth){
       amount+=b.stealth
       delete h.buffs.stealth;stats(h)
@@ -530,7 +551,7 @@ export function createChampions(roster,enabled=()=>true){
           return Math.floor(source.stats[i]+(h.level-1)*source.growth[i])
         }
         const weapon=u.damage+(u.dice??0)*((u.sides??0)+1)/2
-        const damage=mode?.attackBonus===false?Math.round(weapon+base(u.primary)*r.attackPerPoint):h.damage
+        const damage=mode?.attackBonus===false?Math.round(weapon+attribute(base(u.primary))):h.damage
         const interval=mode?.speedBonus===false?u.interval/clamp(1+r.speedPerAgi*base('agi'),.1,r.maxSpeed):h.interval
         const armor=mode?.armorBonus===false?u.armor+r.armorBase+r.armorPerAgi*base('agi'):h.armor
         for(let j=0;j<p.count;j++)ctx.summon(h,h.x+80*Math.cos(j*2.4),h.y+80*Math.sin(j*2.4),p.duration,damage*p.fraction,{range:h.range,interval,armor,illusion:true})

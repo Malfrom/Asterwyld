@@ -1,5 +1,7 @@
 // Start the prototype --no-open, then run node tests/relay.mjs [port] with Node 24.
 import assert from "node:assert/strict";
+import {createCampaign} from "../web/campaign.mjs";
+import {pack,unpack} from "../web/siege-wire.mjs";
 
 const port = Number(process.argv[2] ?? 47831);
 assert(Number.isInteger(port) && port > 0 && port <= 65535);
@@ -85,6 +87,22 @@ try {
   await guest.expect("error");
   host.send({type: "start"});
   for (const peer of players) await peer.expect("start");
+
+  // Exercise an actual combat snapshot when the map enables weapon rolls.
+  const roster = await (await fetch(origin + "/roster.json")).json();
+  if (roster.rules?.rollWeaponDice) {
+    const [map, goods] = await Promise.all(["campaign", "goods"].map(async key =>
+      (await fetch(origin + "/" + key + ".json")).json()));
+    const team = players.map(({id}, i) => ({id, kind: i === 1 ? selectable.at(-1) : "Hpal", name: String(i)}));
+    const {state} = createCampaign(map, roster, goods, team, "normal");
+    const ranges = s => s.heroes.map(h => [h.damageMin, h.damageMax]);
+    assert(state.heroes.every(h => h.damageMax > h.damageMin));
+    host.send({type: "state", state: pack(state)});
+    for (const peer of players.slice(1)) {
+      const received = unpack((await peer.expect("state")).state, team, map, roster, goods);
+      assert.deepEqual(ranges(received), ranges(state));
+    }
+  }
 
   await rejectDismissal(guest, players[2].id);
   await rejectDismissal(host, ownerId);
