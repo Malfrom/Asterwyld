@@ -12,11 +12,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Asterwyld;
 
 [assembly: AssemblyTitle("Asterwyld Launcher")]
 [assembly: AssemblyCompany("Malfrom")]
 [assembly: AssemblyProduct("Asterwyld")]
-[assembly: AssemblyVersion("0.4.10.0")]
+[assembly: AssemblyVersion("0.4.11.0")]
 
 internal sealed class ReleaseInfo
 {
@@ -35,8 +36,7 @@ internal sealed class ReleaseInfo
 
 internal static class Updater
 {
-    private const string Api = "https://api.github.com/repos/Malfrom/Asterwyld/releases/latest";
-    private const string Assets = "https://github.com/Malfrom/Asterwyld/releases/download/";
+    private const string Assets = ReleaseChannel.Assets;
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     private static readonly string BaseGame = Path.Combine(Root, "Game", "Asterwyld.exe");
     private static readonly string Updates = Path.Combine(Root, "Update");
@@ -48,7 +48,7 @@ internal static class Updater
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.10");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.11");
         client.Timeout = TimeSpan.FromMinutes(5);
         client.MaxResponseContentBufferSize = 1024 * 1024;
         return client;
@@ -84,17 +84,18 @@ internal static class Updater
         return game;
     }
 
-    private static async Task<HttpResponseMessage> AssetResponse(string url, CancellationToken token)
+    private static async Task<HttpResponseMessage> AssetResponse(string url, CancellationToken token, bool manifest = false)
     {
         var uri = new Uri(url);
         for (int i = 0; i < 5; i++)
         {
-            if (uri.Scheme != "https" || !uri.IsDefaultPort ||
+            if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
                 !(uri.Host == "github.com" || uri.Host == "release-assets.githubusercontent.com" ||
                   uri.Host == "objects.githubusercontent.com" || uri.Host == "github-releases.githubusercontent.com"))
                 throw new InvalidDataException();
             var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
-            if (response.StatusCode == HttpStatusCode.OK) return response;
+            if (response.StatusCode == HttpStatusCode.OK || (manifest && response.StatusCode == HttpStatusCode.NotFound))
+                return response;
             using (response)
             {
                 if ((int)response.StatusCode < 300 || (int)response.StatusCode >= 400 ||
@@ -103,6 +104,36 @@ internal static class Updater
             }
         }
         throw new InvalidDataException();
+    }
+
+    private static async Task<ReleaseInfo> ReadRelease(string tag, CancellationToken token)
+    {
+        using (var response = await AssetResponse(Assets + tag + "/Asterwyld.json",token,true))
+        {
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                using (var input = await response.Content.ReadAsStreamAsync())
+                {
+                    var bytes = new byte[4097];
+                    int count = 0;
+                    while (count < bytes.Length)
+                    {
+                        int n = await input.ReadAsync(bytes,count,bytes.Length-count,token);
+                        if (n == 0) break;
+                        count += n;
+                    }
+                    if (count == bytes.Length) throw new InvalidDataException();
+                    var json = System.Text.Encoding.UTF8.GetString(bytes,0,count);
+                    return new JavaScriptSerializer().Deserialize<ReleaseInfo>(json);
+                }
+            }
+        }
+        // Compatibility with releases published before the manifest was introduced.
+        using (var legacy = await Http.GetAsync("https://api.github.com/repos/Malfrom/Asterwyld/releases/latest",token))
+        {
+            legacy.EnsureSuccessStatusCode();
+            return new JavaScriptSerializer().Deserialize<ReleaseInfo>(await legacy.Content.ReadAsStringAsync());
+        }
     }
 
     private static void Replace(string temporary, string target)
@@ -123,27 +154,22 @@ internal static class Updater
         {
             progress("Проверяем обновления…", -1);
             ReleaseInfo release;
+            Version version;
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(8));
-                using (var response = await Http.GetAsync(Api, timeout.Token))
-                {
-                    response.EnsureSuccessStatusCode();
-                    var json = await response.Content.ReadAsStringAsync();
-                    release = new JavaScriptSerializer().Deserialize<ReleaseInfo>(json);
-                }
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                version = await ReleaseChannel.LatestVersion(Http,timeout.Token);
+                if (current != null && VersionOf(current) > version) return current;
+                release = await ReadRelease("v" + version,timeout.Token);
             }
-            if (release == null || release.draft || release.prerelease ||
-                !Regex.IsMatch(release.tag_name ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+            if (release == null || release.draft || release.prerelease || release.tag_name != "v" + version)
                 throw new InvalidDataException();
-            var version = Version.Parse(release.tag_name.Substring(1));
             var asset = release.assets.Single(a => a.name == "Asterwyld.exe");
             if (asset.browser_download_url != Assets + release.tag_name + "/Asterwyld.exe" ||
                 !Regex.IsMatch(asset.digest ?? "", @"\Asha256:[0-9a-f]{64}\z") ||
                 asset.size <= 0 || asset.size > 536870912) throw new InvalidDataException();
             var expected = asset.digest.Substring(7);
-            if (current != null && (VersionOf(current) > version ||
-                (VersionOf(current) == version && await Task.Run(() => Matches(current, expected), token))))
+            if (current != null && VersionOf(current) == version && await Task.Run(() => Matches(current, expected), token))
                 return current;
 
             Directory.CreateDirectory(Updates);

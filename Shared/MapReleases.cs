@@ -134,11 +134,7 @@ public static class MapReleases
     // All reads for a selection use one Git commit, even if main advances in the meantime.
     public static async Task<(string Commit, MapProject[] Maps)> Open(CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/Malfrom/Asterwyld/commits/main");
-        request.Headers.Accept.ParseAdd("application/vnd.github.sha");
-        using var response = await Client.SendAsync(request, token);
-        response.EnsureSuccessStatusCode();
-        var commit = (await response.Content.ReadAsStringAsync(token)).Trim();
+        var commit = await GitBranch.MainCommit(Client,token);
         return (commit, Catalog(await Get(commit, "catalog.json", token)));
     }
 

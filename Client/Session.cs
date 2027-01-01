@@ -287,7 +287,7 @@ public partial class MainWindow
 
     private async void CheckRelease(object sender, RoutedEventArgs args)
     {
-        const string releases = "https://github.com/Malfrom/Asterwyld/releases/latest";
+        const string releases = ReleaseChannel.Latest;
         if (update)
         {
             try { Process.Start(new ProcessStartInfo(releases) { UseShellExecute = true }); }
@@ -299,17 +299,10 @@ public partial class MainWindow
         VersionLink.Content = $"v{version}   ·   Проверяем версию…";
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"Asterwyld/{version}");
-            using var response = await http.GetAsync("https://api.github.com/repos/Malfrom/Asterwyld/releases/latest");
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                VersionLink.Content = $"v{version}   ·   Нет доступных релизов. Повторить";
-                return;
-            }
-            response.EnsureSuccessStatusCode();
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var remote = Versions.Stable(json.RootElement.GetProperty("tag_name").GetString()) ?? throw new InvalidDataException();
+            var remote = await ReleaseChannel.LatestVersion(http,timeout.Token);
             update = remote > Version.Parse(version);
             VersionLink.Content = update ? $"v{version}   ·   Скачать v{remote} на GitHub" : $"v{version}   ·   Версия актуальна";
             if (update) VersionLink.Foreground = Frost;

@@ -12,6 +12,10 @@
 
 Доступен и [отдельный клиент Asterwyld.exe](https://github.com/Malfrom/Asterwyld/releases/latest/download/Asterwyld.exe) с ручным обновлением. F11 переключает режим экрана.
 
+**Переход на 0.4.11.** Один раз запустите установщик, чтобы обновить и лаунчер. Новая версия определяет стабильный релиз через [прямую ссылку GitHub](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases) и получает контрольную сумму из файла `Asterwyld.json` в этом релизе. Только для старых релизов без файла лаунчер может обратиться к REST API.
+
+Поиск, превью и обновление карт используют [Git по HTTPS](https://git-scm.com/docs/gitprotocol-http) и читают файлы из одного коммита ветки `main`. Лимит запросов к REST API этим операциям не мешает. Игрокам не нужны Git, токен или аккаунт GitHub. Для получения новых данных требуется доступ к GitHub.
+
 ## Мои карты
 
 Список установленных карт находится на главном экране под именем игрока. Каждое название занимает одну строку. Нажмите на миниатюру, чтобы выбрать карту, или раскройте список под названием, чтобы выбрать версию. По умолчанию используется наибольший установленный номер, даже если старую версию скачали позже. Галочка отмечает выбранную карту. Карты поддерживают от 1 до 8 игроков. Пример [«Ледяной перевал»](Maps/IcePass) находится в папке установки `Maps`.
@@ -79,7 +83,9 @@ dotnet run --project Tests -c Release
 dotnet publish Client -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.4.10`.
+Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`.
+
+В стабильный релиз с тегом вида `v0.4.11` загрузите из одной сборки `dist/AsterwyldSetup.exe`, `dist/Asterwyld.exe` и **`dist/Asterwyld.json`**. Для сборки EOS приложите также `dist/EOS-ThirdPartyNotices.txt`. Файл JSON создаётся автоматически. До публикации сверьте тег, размер и SHA-256 клиента с данными в JSON.
 
 ## Экспериментальная поддержка Epic Online Services
 
