@@ -11,6 +11,7 @@ public sealed class OnlineRoom : IOnlineRoom
     }
 
     private readonly EosRuntime runtime;
+    private readonly string? bastionVersion;
     private readonly EosLobby lobby;
     private readonly Dictionary<ProductUserId, PeerBuffers> buffers = new();
     private readonly Dictionary<int, TaskCompletionSource<PeerResponse>> requests = new();
@@ -26,15 +27,16 @@ public sealed class OnlineRoom : IOnlineRoom
     public bool Hosting => server != null;
     public event Action<Guid, string>? BattleReceived;
 
-    public OnlineRoom(EosRuntime runtime)
+    public OnlineRoom(EosRuntime runtime, string? bastionVersion = null)
     {
         this.runtime = runtime;
+        this.bastionVersion = bastionVersion;
         lobby = new EosLobby(runtime.Platform, runtime.Local);
     }
 
     public async Task<Welcome> Open(string name, string game, AdventureMap? map, string? invitation)
     {
-        if (invitation == null) server = new PeerHost(name, game, map);
+        if (invitation == null) server = new PeerHost(name, game, map, bastionVersion);
         code = server?.Owner.Board.Code ?? invitation!.Trim().ToUpperInvariant();
         await lobby.Open(code, Hosting).WaitAsync(TimeSpan.FromSeconds(25));
         packets = new EosPackets(runtime.Platform, runtime.Local, code,
@@ -89,7 +91,7 @@ public sealed class OnlineRoom : IOnlineRoom
         if (!RealtimeWire.Active(board) || !buffers.TryGetValue(peer, out var buffer)) return;
         Guid? sender = server != null ? server.BattleGuest(peer.ToString())
             : peer == lobby.Owner ? board.Members[0].Id : null;
-        if (sender is Guid id && buffer.Battle.Read(payload, !Hosting, board.Revision) is { } json)
+        if (sender is Guid id && buffer.Battle.Read(payload, !Hosting, RealtimeWire.Match(board)) is { } json)
             BattleReceived?.Invoke(id, json);
     }
 
@@ -97,7 +99,7 @@ public sealed class OnlineRoom : IOnlineRoom
     {
         var board = server?.Current ?? guestBoard;
         if (disposed || packets == null || !RealtimeWire.Active(board) || board.Members.Length < 2) return;
-        var frames = RealtimeWire.Encode(json, Hosting, board.Revision, ++battleSequence);
+        var frames = RealtimeWire.Encode(json, Hosting, RealtimeWire.Match(board), ++battleSequence);
         if (frames.Length == 0) return;
         foreach (var peer in buffers.Keys)
         {

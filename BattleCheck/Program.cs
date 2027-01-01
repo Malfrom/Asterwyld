@@ -70,6 +70,14 @@ internal static class Program
             view.Outbound += msg => { snapshots++; room.SendBattle(msg); };
             await view.Start(board.Members,open.Id,false,0,0).WaitAsync(TimeSpan.FromSeconds(25));
             Console.WriteLine("WebView2 ready");
+            // Exercise the same lobby shortcut the host sees after every peer has said hello.
+            const string quick = """(() => { const b=document.querySelector('#draft:not([hidden]) #draft-quick'); if(!b)return false; b.click(); return true; })()""";
+            for (int attempt=0; ; attempt++)
+            {
+                if (attempt>=450) throw new TimeoutException("Lobby selection button did not appear");
+                if (await view.CoreWebView2.ExecuteScriptAsync(quick) == "true") break;
+                await Task.Delay(100);
+            }
             while (board.Phase == "play")
             {
                 await Task.Delay(400);

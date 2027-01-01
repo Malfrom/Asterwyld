@@ -59,8 +59,39 @@ export function createListener(play,heroes) {
 const limit=x=>Number.isFinite(x)? Math.min(1,Math.max(0,x)):1
 const important=new Set(['warn','quake','boss','danger','victory','defeat','fallen','wave','clear'])
 const gaps={hit:.095,death:.23,enemy:.15,core:.35,heavy:.3,coins:.65,blast:.18,step:.24,click:.06}
+
+// Scores use eighth notes. Timbre and envelope parameters belong to the mixer.
+const patches={
+  horn: {wave:'triangle',peak:.225,attack:.047,sustain:.8,pan:-.09},
+  bass: {wave:'sine',peak:.19,attack:.013,sustain:.58,pan:0},
+  chime:{wave:'sine',peak:.125,attack:.009,sustain:.09,pan:.29},
+  pluck:{wave:'triangle',peak:.22,attack:.007,sustain:.26,pan:-.17}
+}
+function arrange(score){
+  if(!Number.isFinite(score?.bpm)||score.bpm<48||score.bpm>200||
+    !Array.isArray(score.parts)||!score.parts.length||score.parts.length>4)return null
+  const beat=30/score.bpm,notes=[],edges=[]
+  let end=0
+  for(const part of score.parts){
+    if(typeof part?.voice!=='string'||!Object.hasOwn(patches,part.voice)||
+      !Array.isArray(part.notes)||!part.notes.length||notes.length+part.notes.length>96)return null
+    for(const row of part.notes){
+      if(!Array.isArray(row)||row.length!==4)return null
+      const [at,length,pitch,velocity]=row
+      if(![at,length,pitch,velocity].every(Number.isFinite)||at<0||length*beat<.05||
+        (at+length)*beat>10||!Number.isInteger(pitch)||pitch<33||pitch>88||velocity<.01||velocity>1)return null
+      notes.push({patch:patches[part.voice],at:at*beat,length:length*beat,hz:440*2**((pitch-69)/12),velocity})
+      edges.push([at,1],[at+length,-1])
+      end=Math.max(end,(at+length)*beat)
+    }
+  }
+  let count=0
+  for(const [,delta] of edges.sort((a,b)=>a[0]-b[0]||a[1]-b[1]))if((count+=delta)>8)return null
+  return {notes,end}
+}
 export function createMixer() {
-  let ac,fxBus,musicBus,bank,track,loop,playing=false,hasMusic=false,enabled=true
+  let ac,fxBus,musicBus,background,bank,track,loop,playing=false,hasMusic=false,enabled=true
+  const melody=new Set()
   let fxVolume=1,musicVolume=.66
   const last=new Map(), voices=new Set()
   function volumes() {
@@ -73,7 +104,7 @@ export function createMixer() {
     loop=ac.createBufferSource()
     loop.buffer=track
     loop.loop=true
-    loop.connect(musicBus)
+    loop.connect(background)
     loop.start()
   }
   async function decode(file) {
@@ -93,6 +124,8 @@ export function createMixer() {
       compressor.connect(ac.destination)
       fxBus=ac.createGain()
       musicBus=ac.createGain()
+      background=ac.createGain()
+      background.connect(musicBus)
       fxBus.connect(compressor)
       musicBus.connect(compressor)
       volumes()
@@ -117,8 +150,52 @@ export function createMixer() {
     src.onended=()=>voices.delete(src)
     src.start(now,offset/24000,length/24000)
   }
+  function silenceMelody(){
+    if(!background)return
+    const now=ac.currentTime
+    background.gain.cancelScheduledValues(now)
+    background.gain.setTargetAtTime(1,now,.08)
+    for(const src of melody){
+      src.stop(now)
+      src.disconnect()
+    }
+    melody.clear()
+  }
+  function sting(score){
+    if(!playing||!enabled||!musicVolume||!ac||ac.state==='closed')return false
+    const phrase=arrange(score)
+    if(!phrase)return false
+    silenceMelody()
+    const start=ac.currentTime+.025
+    background.gain.setTargetAtTime(.32,ac.currentTime,.034)
+    background.gain.setTargetAtTime(1,start+phrase.end*.98,.16)
+    const channels=new Map()
+    for(const {patch,at,length,hz,velocity} of phrase.notes){
+      if(!channels.has(patch)){
+        const pan=ac.createStereoPanner()
+        pan.pan.value=patch.pan
+        pan.connect(musicBus)
+        channels.set(patch,pan)
+      }
+      const src=ac.createOscillator(),env=ac.createGain()
+      const t=start+at,peak=patch.peak*velocity
+      src.type=patch.wave
+      src.frequency.value=hz
+      env.gain.setValueAtTime(0,t)
+      env.gain.linearRampToValueAtTime(peak,t+Math.min(patch.attack,length*.23))
+      env.gain.exponentialRampToValueAtTime(peak*patch.sustain,t+length*.71)
+      env.gain.linearRampToValueAtTime(0,t+length)
+      src.connect(env).connect(channels.get(patch))
+      melody.add(src)
+      src.onended=()=>{melody.delete(src);src.disconnect();env.disconnect()}
+      src.start(t)
+      src.stop(t+length)
+    }
+    return true
+  }
   function stop() {
     playing=false
+    silenceMelody()
     loop?.stop()
     loop=null
     for(const src of voices) src.stop()
@@ -126,9 +203,9 @@ export function createMixer() {
     last.clear()
     volumes()
   }
-  return {play,unlock,stop,configure:map=>{hasMusic=map.music==='music.mp3'},
+  return {play,sting,unlock,stop,configure:map=>{hasMusic=map.music==='music.mp3'},
     begin(){stop();playing=true;unlock();music();volumes()},
-    levels(fx,score){fxVolume=limit(fx);musicVolume=limit(score);volumes()},
-    mute(value){enabled=!value;volumes()}}
+    levels(fx,score){fxVolume=limit(fx);musicVolume=limit(score);if(!musicVolume)silenceMelody();volumes()},
+    mute(value){enabled=!value;if(value)silenceMelody();volumes()}}
 }
 export const mixer=createMixer()

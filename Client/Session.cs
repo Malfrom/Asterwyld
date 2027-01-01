@@ -96,7 +96,7 @@ public partial class MainWindow
         finally { polling = false; }
     }
 
-    private async void Act(string action, int value = 0, string? game = null)
+    private async void Act(string action, int value = 0, string? game = null, Guid target = default)
     {
         if (playingAction || state is not { } before) return;
         int session = generation;
@@ -105,7 +105,17 @@ public partial class MainWindow
         try
         {
             Board? next;
-            try { next = await Send(new Command(action, before.Revision, value, game, game == "adventure" ? customMap : null)); }
+            try { next = await Send(new Command(action, before.Revision, value, game, game == "adventure" ? customMap : null) { Target = target }); }
+            catch (RuleError e) when (e.Status == 409 && action == "dismiss" && session == generation)
+            {
+                // Another guest may have left since the previous poll. Only retry
+                // against the same roster and authenticated target.
+                next = await Send(new Command("poll", 0));
+                if (session != generation) return;
+                if (next?.Lineup != null && next.Lineup.Revision == before.Lineup?.Revision &&
+                    next.Members.Skip(1).Any(m => m.Id == target))
+                    next = await Send(new Command(action, next.Revision) { Target = target });
+            }
             catch (RuleError e) when (e.Status == 409 && (action is "ready" or "hero") && session == generation)
             {
                 next = await Send(new Command("poll", 0));

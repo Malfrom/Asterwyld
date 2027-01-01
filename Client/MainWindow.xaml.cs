@@ -189,7 +189,7 @@ public partial class MainWindow : Window
                 Notice.Text = "Входим в игровую сеть…";
                 await runtime.Login(name.Text).WaitAsync(TimeSpan.FromSeconds(35));
                 Notice.Text = "Открываем комнату EOS…";
-                online = new OnlineRoom(runtime);
+                online = new OnlineRoom(runtime, Bastion.Version);
                 welcome = await online.Open(name.Text.Trim(), gameId, map, invitation);
                 online.BattleReceived += ReceiveBattle;
 #else
@@ -290,7 +290,12 @@ public partial class MainWindow : Window
         var game = Catalog.Find(s.Game)!;
         if (s.Game == "bastion" && s.Phase == "play" && online != null)
         {
-            OpenBattle(s.Members, me, false);
+            var lineup = Bastion.Version == "0.4.0" ? s.Lineup : null;
+            if (lineup != null && battle != null && battle.MatchRevision != lineup.Revision)
+                CloseBattle();
+            OpenBattle(lineup?.Members ?? s.Members, me, false, lineup?.Revision ?? 0);
+            if (online.Hosting && lineup != null && lineup.Members[0].Id == me)
+                battle?.SyncDepartures(lineup, s.Members);
             return;
         }
         CloseBattle();

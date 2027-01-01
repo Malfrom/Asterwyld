@@ -11,6 +11,15 @@ internal sealed class Relay
     const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 32, AllowDuplicateProperties = false };
     static readonly HashSet<string> Kinds = ReadKinds();
+    static readonly bool SupportsDepartures = ReadDepartures();
+
+    static bool ReadDepartures()
+    {
+        using var stream = typeof(Relay).Assembly.GetManifestResourceStream("web/campaign.json");
+        if (stream == null) return false;
+        using var doc = JsonDocument.Parse(stream, JsonOptions);
+        return doc.RootElement.TryGetProperty("departures", out var value) && value.ValueKind == JsonValueKind.True;
+    }
 
     static HashSet<string> ReadKinds()
     {
@@ -54,6 +63,7 @@ internal sealed class Relay
         public readonly string Id = Guid.NewGuid().ToString("N");
         public string Name = "", Kind = "";
         public Room? Room;
+        public bool Dismissed;
         // The host can receive a burst of simultaneous commands from all seven guests.
         public readonly Channel<byte[]> Outgoing = Channel.CreateBounded<byte[]>(Capacity * 12);
 
@@ -126,7 +136,7 @@ internal sealed class Relay
                 using var doc = JsonDocument.Parse(buffer.AsMemory(0, used), JsonOptions);
                 lock (gate)
                 {
-                    if (peer.Outgoing.Reader.Completion.IsCompleted) return;
+                    if (peer.Dismissed || peer.Outgoing.Reader.Completion.IsCompleted) return;
                     if (used > 4096 && peer.Room?.Host != peer) throw new JsonException();
                     if (!Handle(peer, doc.RootElement, used)) return;
                     if (peer.Room != null) deadline.CancelAfter(Timeout.Infinite);
@@ -166,6 +176,20 @@ internal sealed class Relay
             case "start" when room.Host == peer:
                 room.Started = true;
                 room.Broadcast(Json(new { type = "start" }));
+                break;
+            case "dismiss":
+                if (!SupportsDepartures || !room.Started || room.Host != peer || bytes > MaxInput ||
+                    Text(msg, "id") is not { Length: 32 } id ||
+                    room.Players.Find(p => p != peer && p.Id == id) is not { } target)
+                {
+                    // A concurrent disconnect must not interrupt the host's game.
+                    peer.Queue(Json(new { type = "error", action = "dismiss", message = "Нельзя исключить этого игрока." }));
+                    break;
+                }
+                target.Dismissed = true;
+                Remove(target);
+                target.Queue(Json(new { type = "dismissed" }));
+                target.Outgoing.Writer.TryComplete();
                 break;
             case "state" when room.Started && room.Host == peer && bytes <= MaxState &&
                 msg.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.Object:

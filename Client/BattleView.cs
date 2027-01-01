@@ -14,7 +14,12 @@ internal sealed class BattleView : WebView2
     private const string Page = Origin + "index.html";
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool closed;
+    private bool initialized;
+    private readonly HashSet<Guid> reported = [];
+    private Guid[] departed = [];
+    internal int MatchRevision { get; init; }
     internal event Action? ExitRequested;
+    internal event Action<Guid>? DismissRequested;
     internal event Action? ToggleRequested;
     internal event Action<string>? Outbound;
     internal event Action? Failed;
@@ -49,6 +54,7 @@ internal sealed class BattleView : WebView2
                 "style.css" or "siege.css" => "text/css",
                 "star.svg" => "image/svg+xml",
                 "main.js" or "ui.js" or "render.js" or "engine.mjs" or "battle.js" or "sound.mjs" or "cues.mjs" => "text/javascript",
+                "draft.mjs" or "draft-ui.mjs" or "encounters.mjs" or "navigation.mjs" or "vision.mjs" or "regions.mjs" or "rescue.mjs" or
                 "siege-ui.mjs" or "campaign.mjs" or "champions.mjs" or "goods.mjs" or "siege-wire.mjs" or "tactics.mjs" or
                 "siege-view.mjs" or "director.mjs" or "abilities.mjs" or "forge.mjs" or "siege.mjs" or "portraits.mjs" => "text/javascript",
                 "music.mp3" => "audio/mpeg",
@@ -78,7 +84,37 @@ internal sealed class BattleView : WebView2
             type = "init", id = me, host = members[0].Id, solo, volume, musicVolume,
             players = members.Select(p => new { id = p.Id, name = p.Name, kind = p.Hero })
         }));
+        initialized = true;
+        ReportDepartures();
         Focus();
+    }
+
+    // The host can receive one or more roster changes while WebView2 starts.
+    // Retain the complete difference until init has been posted on this view.
+    internal void SyncDepartures(BattleLineup lineup, Member[] active)
+    {
+        if (closed || lineup.Revision != MatchRevision) return;
+        departed = [.. lineup.Departed(active)];
+        ReportDepartures();
+    }
+
+    private void ReportDepartures()
+    {
+        if (closed || !initialized) return;
+        foreach (var id in departed)
+        {
+            if (reported.Contains(id)) continue;
+            try
+            {
+                CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "departed", id }));
+                reported.Add(id);
+            }
+            catch (Exception e) when (e is COMException or InvalidOperationException)
+            {
+                Failed?.Invoke();
+                return;
+            }
+        }
     }
 
     private void Message(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -86,12 +122,18 @@ internal sealed class BattleView : WebView2
         if (closed || e.Source != Page) return;
         using var doc = JsonDocument.Parse(e.WebMessageAsJson);
         var msg = doc.RootElement;
-        if (msg.ValueKind != JsonValueKind.Object || !msg.TryGetProperty("type", out var type)) return;
+        if (msg.ValueKind != JsonValueKind.Object || !msg.TryGetProperty("type", out var type) ||
+            type.ValueKind != JsonValueKind.String) return;
         switch (type.GetString())
         {
             case "ready": ready.TrySetResult(); break;
             case "exit": ExitRequested?.Invoke(); break;
             case "fullscreen": ToggleRequested?.Invoke(); break;
+            case "dismiss" when initialized && MatchRevision > 0 &&
+                msg.TryGetProperty("id", out var target) && target.ValueKind == JsonValueKind.String &&
+                target.TryGetGuid(out var id) && id != Guid.Empty:
+                DismissRequested?.Invoke(id);
+                break;
             case "battle" when msg.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object:
                 Outbound?.Invoke(data.GetRawText());
                 break;
@@ -134,7 +176,7 @@ public partial class MainWindow
             battle?.Deliver(sender, data);
     }
 
-    private async void OpenBattle(Member[] members, Guid player, bool solo)
+    private async void OpenBattle(Member[] members, Guid player, bool solo, int matchRevision = 0)
     {
         if (battle != null || closing) return;
         SoundPanel.Visibility = Visibility.Collapsed;
@@ -143,7 +185,7 @@ public partial class MainWindow
         var message = Text("Загружаем поле боя…", 24, Gold, true);
         message.HorizontalAlignment = HorizontalAlignment.Center;
         BattleLayer.Children.Add(message);
-        var view = battle = new BattleView();
+        var view = battle = new BattleView { MatchRevision = matchRevision };
         BattleLayer.Children.Add(view);
         void Fail(string hint)
         {
@@ -166,6 +208,14 @@ public partial class MainWindow
             else _ = Leave();
         });
         view.Failed += () => Dispatcher.InvokeAsync(() => Fail("Игровое окно закрылось. Повторите запуск карты."));
+        view.DismissRequested += id => Dispatcher.InvokeAsync(() =>
+        {
+            if (view != battle || solo || Bastion.Version != "0.4.0" || online?.Hosting != true ||
+                state is not { Game: "bastion", Phase: "play", Lineup: { } lineup } current ||
+                lineup.Revision != view.MatchRevision || current.Members[0].Id != me ||
+                !current.Members.Skip(1).Any(m => m.Id == id)) return;
+            Act("dismiss", target: id);
+        });
         view.ToggleRequested += ToggleScreen;
         view.Outbound += data =>
         {

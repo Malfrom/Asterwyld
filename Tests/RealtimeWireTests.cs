@@ -81,6 +81,50 @@ public static class RealtimeWireTests
         Check(host.BattleGuest("guest") == null && host.Current.Phase == "lobby" && host.Current.Revision > match,
               "disconnect closes battle channel immediately");
         FullRoom(json);
+        Departure();
+    }
+
+    private static void Departure()
+    {
+        var host = new PeerHost("Хост", "bastion", null, "0.4.0");
+        Guid Join(string peer)
+        {
+            var joined = host.Handle(peer, new(1, Catalog.Protocol, peer, null));
+            host.Handle(peer, new(2, Catalog.Protocol, null, new("ready", host.Current.Revision)));
+            return joined.Player;
+        }
+        var lost = Join("A");
+        var removed = Join("B");
+        var retained = Join("C");
+        var start = host.Send(new("start", host.Current.Revision));
+        var input = RealtimeWire.Encode("{}", false, RealtimeWire.Match(start), 1).Single();
+        var unauthorized = new Command("dismiss", start.Revision) { Target = retained };
+        Check(host.Handle("B", new(3, Catalog.Protocol, null, unauthorized)).Status == 400 &&
+            host.BattleGuest("C") == retained, "EOS peer command cannot dismiss a guest");
+        host.Lost("A");
+        host.Lost("A");
+        Check(host.Current.Phase == "play" && host.BattleGuest("A") == null &&
+              host.Current.Revision == start.Revision + 1, "transport loss revokes only the missing peer");
+        host.Send(new("dismiss", host.Current.Revision) { Target = removed });
+        Check(host.BattleGuest("B") == null && host.Handle("B", new(4, Catalog.Protocol, null, new("poll", 0))).Status == 403,
+            "dismissed guest loses the battle channel and receives a departure reason");
+        var response = host.Handle("C", new(5, Catalog.Protocol, null, new("poll", 0)));
+        var commands = new PacketBuffer();
+        PeerResponse? reply = null;
+        foreach (var packet in PacketBuffer.Encode(response)) reply = commands.Read<PeerResponse>(packet);
+        var board = reply!.Board!;
+        GuestConnection.ValidateBoard(board, retained, start.Code, allowBastion: true);
+        var wire = new RealtimeWire();
+        Check(board.Lineup!.Departed(board.Members).SequenceEqual([lost, removed]) &&
+              wire.Read(input, false, RealtimeWire.Match(board)) == "{}",
+              "remaining guest's input stays in the same match across roster changes");
+        var leave = host.Handle("C", new(6, Catalog.Protocol, null, new("leave", 0)));
+        Check(leave.Status == 200 && host.Current.Members.Length == 1 && RealtimeWire.Active(host.Current),
+            "explicit EOS departure keeps the owner playing");
+        host.Send(new("back", host.Current.Revision));
+        var replay = host.Send(new("start", host.Current.Revision));
+        Check(new RealtimeWire().Read(input, false, RealtimeWire.Match(replay)) == null,
+            "old battle packets cannot cross into a replay");
     }
 
     private static void FullRoom(string snapshot)

@@ -107,7 +107,7 @@ export function createDirector(definition) {
   // of task rearming and survives round trips through a JSON snapshot.
   const order=Object.keys(tasks)
   function arm(s,key){
-    const t=tasks[key],mode=modes[s.mode]
+    const t=tasks[key],mode=s.tuning??modes[s.mode]
     s.timers[key]={due:s.time+ms(read(t.after,{mode})),index:0}
   }
   function createState({mode,slots,humans=slots}){
@@ -121,7 +121,7 @@ export function createDirector(definition) {
   }
   function run(s,actions,extra,out) {
     for(const a of actions){
-      const ctx={mode:modes[s.mode],humans:s.humans,flags:s.flags,closed:s.lanes.every(l=>!l.open),...extra}
+      const ctx={mode:s.tuning??modes[s.mode],humans:s.humans,flags:s.flags,closed:s.lanes.every(l=>!l.open),...extra}
       if(own(a,'when')&&!read(a.when,ctx)) continue
       switch(a.op){
         case 'emit': {
@@ -217,7 +217,7 @@ export function createDirector(definition) {
       if(key===null){out.push(s.pending.shift().event);continue}
       const t=tasks[key],clock=s.timers[key],index=clock.index++
       if(own(t,'every')&&(!t.rows||clock.index<t.rows.length)){
-        clock.due+=ms(read(t.every,{mode:modes[s.mode]}))
+        clock.due+=ms(read(t.every,{mode:s.tuning??modes[s.mode]}))
       }else delete s.timers[key]
       run(s,t.actions,{index,row:t.rows?.[index]??null},out)
     }

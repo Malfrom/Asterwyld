@@ -13,7 +13,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <AssemblyName Condition="'$(GameName)' != ''">$(GameName)</AssemblyName>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="web/**/*" Exclude="web/**/.*;web/**/.*/**" WithCulture="false">

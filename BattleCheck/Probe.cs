@@ -28,6 +28,7 @@ internal static class Probe
             if (doc.RootElement.GetProperty("type").GetString() != "state") throw new InvalidDataException("Expected state");
             peak = Math.Max(peak, System.Text.Encoding.UTF8.GetByteCount(msg));
             var s = doc.RootElement.GetProperty("state");
+            if (s.TryGetProperty("draft", out var draft) && draft.GetProperty("waiting").GetBoolean()) return;
             var hero = s.GetProperty("heroes")[1];
             if (hero.GetProperty("id").GetGuid() != joined.Id || hero.GetProperty("kind").GetString() != "Oshd")
                 throw new InvalidDataException("Hero mismatch");

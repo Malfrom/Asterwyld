@@ -14,14 +14,16 @@ namespace Asterwyld;
 internal static class Bastion
 {
     private static readonly string[] LegacyKinds = ["knight", "ranger", "mage"];
-    internal static IReadOnlyList<string> Kinds => Version == NetworkVersion ? Catalog.Heroes : LegacyKinds;
+    internal static bool IsSiege(string version) => version is NetworkVersion or "0.3.0";
+    internal static IReadOnlyList<string> Kinds => IsSiege(Version) ? Catalog.Heroes : LegacyKinds;
     private static readonly MapProject Project = new("StarfallBastion", "Бастион Зорепада", "realtime");
     internal static readonly MapRelease[] History = MapReleases.History(Project, Resource("Battle/versions.json"));
     // Network play uses the scenario compatible with the peer protocol. Archived builds remain playable solo.
-    internal const string NetworkVersion = "0.3.0";
+    internal const string NetworkVersion = "0.4.0";
     internal static string Version { get; private set; } = NetworkVersion;
     private static Dictionary<string, byte[]> Files = Load(NetworkVersion);
     private static JsonElement Heroes = ReadHeroes(Files);
+    internal static string? HiddenHero { get; private set; }
     internal static string Name(string kind) => Heroes.GetProperty(kind).GetProperty("name").GetString()!;
     internal static string Detail(string kind) => Heroes.GetProperty(kind).GetProperty("description").GetString()!;
     internal static Stream? Open(string file) => Files.TryGetValue(file, out var data) ?
@@ -47,7 +49,7 @@ internal static class Bastion
         var files = new Dictionary<string,byte[]>();
         var names = new List<string> { "scenario.json", "arena.png", "heroes.png" };
         if (version != "0.1.0") names.Add("music.mp3");
-        if (version == NetworkVersion) names.AddRange(["roster.json", "goods.json", "campaign.json"]);
+        if (IsSiege(version)) names.AddRange(["roster.json", "goods.json", "campaign.json"]);
         foreach (var name in names)
         {
             var entry = archive.GetEntry(name) ?? throw new InvalidDataException();
@@ -60,18 +62,21 @@ internal static class Bastion
         using var doc = JsonDocument.Parse(files["scenario.json"]);
         if (doc.RootElement.GetProperty("version").GetString() != version ||
             doc.RootElement.GetProperty("api").GetInt32() != 1 ||
-            (version == NetworkVersion && !doc.RootElement.GetProperty("siege").GetBoolean()))
+            (IsSiege(version) && !doc.RootElement.GetProperty("siege").GetBoolean()))
             throw new InvalidDataException();
         return files;
     }
 
     private static JsonElement ReadHeroes(Dictionary<string,byte[]> files)
     {
+        HiddenHero = null;
         if (!files.TryGetValue("roster.json", out var data))
             return JsonSerializer.Deserialize<JsonElement>(files["scenario.json"]).GetProperty("heroes");
         var roster = JsonSerializer.Deserialize<JsonElement>(data);
         if (!roster.GetProperty("selectable").EnumerateArray().Select(id => id.GetString()).SequenceEqual(Catalog.Heroes))
             throw new InvalidDataException("Список героев не совпадает с версией протокола.");
+        if (roster.TryGetProperty("draft", out var draft))
+            HiddenHero = draft.GetProperty("hidden").GetString();
         return roster.GetProperty("heroes");
     }
 
@@ -124,7 +129,7 @@ public partial class MainWindow
         Add(Text("Версия " + Bastion.Version, 16, Frost), 5);
         Add(new Border { Height = 184, BorderBrush = Gold, BorderThickness = new Thickness(1),
             Background = new ImageBrush(Bastion.Arena) { Stretch = Stretch.UniformToFill } }, 15);
-        Add(Text(Bastion.Version == Bastion.NetworkVersion ? Catalog.Find("bastion")!.Rules :
+        Add(Text(Bastion.IsSiege(Bastion.Version) ? Catalog.Find("bastion")!.Rules :
             "Защитите ядро от шести волн и одолейте Владыку разлома.", 17, Dim), 12);
         Add(ButtonFor("Играть одному", () => SoloPicker(Bastion.Kinds[0])), 15);
         if (Bastion.Version != Bastion.NetworkVersion)
@@ -133,7 +138,7 @@ public partial class MainWindow
         {
             Add(ButtonFor("Создать комнату через интернет", () => _ = Enter(null, true, "bastion"), true));
             Add(ButtonFor("Войти по коду", JoinPage));
-            Add(Text($"Выберите героя в лобби. Друзьям нужна совместимая сборка с картой v{Bastion.Version}.", 15, Dim), 9);
+            Add(Text($"Выбор героев пройдёт после старта. Друзьям нужна совместимая сборка с картой v{Bastion.Version}.", 15, Dim), 9);
         }
         else Add(Text("Для игры по коду нужна сборка с Epic Online Services.", 15, Dim), 10);
         Add(ButtonFor("К библиотеке", ShowLibrary), 16);
@@ -141,7 +146,7 @@ public partial class MainWindow
 
     private void HeroPicker(string selected, Action<int> pick, bool solo = false)
     {
-        if (Bastion.Version == Bastion.NetworkVersion)
+        if (Bastion.IsSiege(Bastion.Version))
         {
             SiegePicker(selected, pick, solo);
             return;
@@ -190,6 +195,7 @@ public partial class MainWindow
         AutomationProperties.SetName(list, "Выбор героя");
         for (int i = 0; i < Bastion.Kinds.Count; ++i)
         {
+            if (Bastion.Kinds[i] == Bastion.HiddenHero) continue;
             int index = i;
             string kind = Bastion.Kinds[i], label = Bastion.Name(kind);
             bool active = kind == selected;
@@ -233,9 +239,9 @@ public partial class MainWindow
 
     private void SoloPicker(string selected)
     {
-        Begin("Выберите героя");
+        Begin(Bastion.HiddenHero == null ? "Выберите героя" : "Герои · выбор после старта");
         HeroPicker(selected, i => SoloPicker(Bastion.Kinds[i]), solo: true);
-        if (Bastion.Version != Bastion.NetworkVersion)
+        if (!Bastion.IsSiege(Bastion.Version))
             Add(Text("Двигайтесь мышью или WASD. Герой атакует сам. Пробел активирует способность.", 17, Frost), 20);
         Add(ButtonFor("Начать игру", () =>
         {

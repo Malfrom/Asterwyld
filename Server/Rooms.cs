@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Asterwyld;
 
-public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool allowBastion = false)
+public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool allowBastion = false,
+    string? bastionVersion = null)
 {
     private readonly Dictionary<string, Room> rooms = new();
     private readonly Dictionary<string, (Room Room, Player Player)> sessions = new();
@@ -27,7 +28,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, game, deckRandom ?? Random.Shared, map, allowBastion);
+                rooms[code] = room = new Room(code, game, deckRandom ?? Random.Shared, map, allowBastion,
+                    allowBastion && bastionVersion == "0.4.0");
             }
             else
             {
@@ -94,6 +96,14 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
             if (command.Action != "poll")
             {
                 if (room.Revision != command.Revision) throw new RuleError("Состояние изменилось. Повторите действие.", 409);
+                if (command.Action == "dismiss")
+                {
+                    if (!room.InBattle || room.Players[0] != player || command.Target == Guid.Empty ||
+                        room.Players.Skip(1).FirstOrDefault(p => p.Id == command.Target) is not { } target)
+                        throw new RuleError("Сейчас исключить этого участника нельзя.");
+                    Remove(room, target);
+                    return room.Snapshot();
+                }
                 room.Apply(player, command);
                 room.Revision++;
             }
@@ -140,7 +150,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
         public DateTimeOffset Seen { get; set; } = seen;
     }
 
-    private sealed class Room(string code, Game game, Random random, AdventureMap? initialMap, bool allowBastion)
+    private sealed class Room(string code, Game game, Random random, AdventureMap? initialMap, bool allowBastion,
+        bool persistentBattle)
     {
         public string Code { get; } = code;
         public List<Player> Players { get; } = [];
@@ -157,19 +168,27 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
         private int first = -1, second = -1;
         private DateTimeOffset revealUntil;
 
-        public Board Snapshot() => new(Code, Revision, Selected.Id,
-            Players.Select(p => new Member(p.Id, p.Name, p.Ready, p.Hero)).ToArray(),
+        private BattleLineup? lineup;
+        public bool InBattle => lineup != null && Phase == "play" && Selected.Id == "bastion";
+        private Member[] Members() => Players.Select(p => new Member(p.Id, p.Name, p.Ready, p.Hero)).ToArray();
+
+        public Board Snapshot() => new(Code, Revision, Selected.Id, Members(),
             Phase, turn, [..visible], remaining, message,
-            map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
+            map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared))
+        {
+            Lineup = lineup == null ? null : lineup with { Members = [.. lineup.Members] }
+        };
 
         public void OnDeparture(Player player)
         {
+            if (InBattle && player.Id != lineup!.Members[0].Id) return;
             if (Phase != "lobby")
                 Reset(Phase == "end" ? message : $"{player.Name} покинул комнату. Партия прервана.");
         }
 
         private void Reset(string note)
         {
+            lineup = null;
             message = note;
             Phase = "lobby";
             foreach (var p in Players) p.Ready = false;
@@ -209,7 +228,11 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool al
                     if (Players.Skip(1).Any(p => !p.Ready)) throw new RuleError("Дождитесь готовности всех участников.");
                     Reset("");
                     Phase = "play";
-                    if (Selected.Id == "bastion") break;
+                    if (Selected.Id == "bastion")
+                    {
+                        if (persistentBattle) lineup = new(Revision + 1, Members());
+                        break;
+                    }
                     remaining = map?.Moves ?? (Selected.Id == "stones" ? 21 : 15);
                     if (Selected.Id == "pairs") random.Shuffle(deck);
                     break;

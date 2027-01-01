@@ -9,8 +9,9 @@ internal record PeerResponse(int Id, Guid Player, Board? Board, int Status = 200
 
 internal sealed class PeerHost
 {
-    private readonly Rooms rooms = new(TimeProvider.System, allowBastion: true);
+    private readonly Rooms rooms;
     private readonly Dictionary<string, Welcome> players = new();
+    private readonly HashSet<string> dismissed = [];
     public Welcome Owner { get; }
     public Board Current { get; private set; }
 
@@ -18,8 +19,9 @@ internal sealed class PeerHost
         RealtimeWire.Active(Current) && players.TryGetValue(peer, out var player) &&
         Current.Members.Any(m => m.Id == player.Id) ? player.Id : null;
 
-    public PeerHost(string name, string game, AdventureMap? map)
+    public PeerHost(string name, string game, AdventureMap? map, string? bastionVersion = null)
     {
+        rooms = new(TimeProvider.System, allowBastion: true, bastionVersion: bastionVersion);
         Owner = rooms.Enter(new Entry(name, null, game, Catalog.Protocol, map));
         Current = Owner.Board;
     }
@@ -34,8 +36,14 @@ internal sealed class PeerHost
             Current = rooms.Execute(Owner.Token, new("poll", 0))!;
             throw;
         }
+        if (Current.Lineup == null) dismissed.Clear();
         foreach (var peer in players.Keys.ToArray())
-            if (!Current.Members.Any(m => m.Id == players[peer].Id)) players.Remove(peer);
+        {
+            var id = players[peer].Id;
+            if (Current.Members.Any(m => m.Id == id)) continue;
+            if (cmd.Action == "dismiss" && cmd.Target == id) dismissed.Add(peer);
+            players.Remove(peer);
+        }
         return Current;
     }
 
@@ -44,6 +52,7 @@ internal sealed class PeerHost
         try
         {
             if (req.Protocol != Catalog.Protocol) throw new RuleError("Обновите Asterwyld до версии ведущего.");
+            if (dismissed.Contains(peer)) throw new RuleError("Ведущий исключил вас из боя.", 403);
             if (req.Command == null)
             {
                 if (players.ContainsKey(peer)) throw new RuleError("Вы уже подключены к комнате.");
@@ -71,7 +80,7 @@ internal sealed class PeerHost
     private void Forget(string peer)
     {
         players.Remove(peer);
-        // A departure immediately invalidates the battle, even before the next owner poll.
+        // Revoke the peer before processing any more battle packets.
         Current = rooms.Execute(Owner.Token, new("poll", 0))!;
     }
 

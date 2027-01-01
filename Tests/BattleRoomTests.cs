@@ -99,5 +99,67 @@ internal static class BattleRoomTests
         {
             Members = [.. board.Members, new Member(Guid.NewGuid(), "Лишний", false)]
         }, guests[^1].Id, board.Code, allowBastion: true), "oversized battle board rejected");
+        PersistentBattle();
+    }
+
+    private static void PersistentBattle()
+    {
+        var clock = new TestClock();
+        var rooms = new Rooms(clock, allowBastion: true, bastionVersion: "0.4.0");
+        var owner = rooms.Enter(new("Ведущий", null, "bastion", Catalog.Protocol));
+        Welcome Join(string name) => rooms.Enter(new(name, owner.Board.Code, "", Catalog.Protocol));
+        Board Poll(Welcome who) => rooms.Execute(who.Token, new("poll", 0))!;
+        var first = Join("Первый");
+        var second = Join("Второй");
+        var third = Join("Третий");
+        var board = third.Board;
+        Command Dismiss(Guid id) => new("dismiss", board.Revision) { Target = id };
+        Reject<RuleError>(() => rooms.Execute(owner.Token, Dismiss(first.Id)), "cannot dismiss a lobby member");
+        foreach (var guest in new[] { first, second, third })
+            board = rooms.Execute(guest.Token, new("ready", board.Revision))!;
+        board = rooms.Execute(owner.Token, new("start", board.Revision))!;
+        int revision = board.Revision;
+        var original = board.Members;
+        Reject<RuleError>(() => rooms.Execute(first.Token, Dismiss(second.Id)), "only the owner can dismiss guests");
+        foreach (var id in new[] { owner.Id, Guid.Empty, Guid.NewGuid() })
+            Reject<RuleError>(() => rooms.Execute(owner.Token, Dismiss(id)), "dismissal requires an active guest");
+        var stale = Dismiss(third.Id);
+        rooms.Execute(first.Token, new("leave", 0));
+        Reject<RuleError>(() => rooms.Execute(owner.Token, stale), "reject stale dismissal after another departure");
+        board = Poll(owner);
+        board = rooms.Execute(owner.Token, Dismiss(third.Id))!;
+        Reject<RuleError>(() => Poll(third), "dismissal revokes the room session");
+        Reject<RuleError>(() => rooms.Execute(owner.Token, Dismiss(third.Id)), "cannot dismiss a guest twice");
+        var late = JsonSerializer.Deserialize<Board>(JsonSerializer.Serialize(Poll(second)))!;
+        var lineup = late.Lineup!;
+        Check(late.Phase == "play" && late.Revision == revision + 2 && lineup.Revision == revision &&
+              lineup.Members.SequenceEqual(original) && lineup.Departed(late.Members).SequenceEqual([first.Id, third.Id]),
+              "first play poll recovers both departures while retaining the original slots");
+        void Validate(Board b) => GuestConnection.ValidateBoard(b, second.Id, late.Code, allowBastion: true);
+        Validate(late);
+        Reject<InvalidDataException>(() => Validate(late with { Revision = revision }), "inconsistent departure count");
+        Reject<InvalidDataException>(() => Validate(late with { Lineup = lineup with
+        {
+            Members = [original[0], original[1], original[2], original[2]]
+        }}), "duplicate original slot");
+        Reject<InvalidDataException>(() => Validate(late with { Members = [original[0], original[2] with { Name = "Другой" }] }),
+            "active guest differs from the original slot");
+        lineup.Members[0] = original[1];
+        Check(Poll(owner).Lineup!.Members[0].Id == owner.Id, "lineup snapshots are independent");
+        clock.Advance(46);
+        rooms.Sweep();
+        board = Poll(owner);
+        Check(board.Phase == "play" && board.Members.Length == 1 && board.Lineup!.Revision == revision,
+            "last guest timing out leaves the owner in battle");
+        Reject<RuleError>(() => Join("Новый"), "closed battle cannot accept replacements");
+        board = rooms.Execute(owner.Token, new("back", board.Revision))!;
+        Check(board.Lineup == null && board.Phase == "lobby", "return to lobby clears the original slots");
+        var replacement = Join("Новый");
+        board = rooms.Execute(replacement.Token, new("ready", replacement.Board.Revision))!;
+        board = rooms.Execute(owner.Token, new("start", board.Revision))!;
+        Check(board.Lineup!.Revision > revision && !board.Lineup.Departed(board.Members).Any(),
+            "a replay never inherits departures from the previous match");
+        rooms.Execute(owner.Token, new("leave", 0));
+        Check(Poll(replacement).Phase == "lobby", "owner departure still ends the battle");
     }
 }

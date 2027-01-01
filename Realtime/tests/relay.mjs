@@ -43,9 +43,12 @@ try {
   await assert.rejects(connect({Origin: "http://untrusted.invalid"}));
   const {selectable} = await (await fetch(origin + "/roster.json")).json();
   assert.equal(new Set(selectable).size, 25);
+  const campaign = await fetch(origin + "/campaign.json");
+  const departures = campaign.ok && (await campaign.json()).departures === true;
 
   const host = await enter("Ася");
   const ownerId = (await host.expect("self")).id;
+  host.id = ownerId;
   const {code, host: leader} = await host.expect("room");
   assert.equal(leader, ownerId);
   assert.match(code, /^[A-Z0-9]{6}$/);
@@ -66,6 +69,12 @@ try {
   ninth.close();
 
   const guest = players[1];
+  const rejectDismissal = async (peer, id) => {
+    peer.send({type: "dismiss", id});
+    const error = await peer.expect("error");
+    if (departures) assert.equal(error.action, "dismiss");
+  };
+  await rejectDismissal(host, guest.id);
   guest.send({type: "pick", kind: "hpal"});
   await guest.expect("error");
   for (const kind of selectable) {
@@ -76,6 +85,13 @@ try {
   await guest.expect("error");
   host.send({type: "start"});
   for (const peer of players) await peer.expect("start");
+
+  await rejectDismissal(guest, players[2].id);
+  await rejectDismissal(host, ownerId);
+  await rejectDismissal(host, null);
+  const outsider = await enter("Вторая комната");
+  await rejectDismissal(host, (await outsider.expect("self")).id);
+  outsider.close();
 
   guest.send({type: "state", state: {wave: 100}});
   await guest.expect("error");
@@ -103,8 +119,29 @@ try {
   host.send({type: "state", state: {wave: 2}});
   for (const peer of players.slice(1)) assert.deepEqual((await peer.expect("state")).state, {wave: 2});
 
-  players.pop().close();
-  for (const peer of players) assert.equal((await peer.expect("room")).players.length, 7);
+  const checkRoster = async () => {
+    for (const peer of players) {
+      const room = await peer.expect("room");
+      assert.equal(room.host, ownerId);
+      assert.deepEqual(room.players.map(p => p.id), players.map(p => p.id));
+    }
+  };
+  const leaver = players.pop();
+  leaver.close();
+  await checkRoster();
+  await rejectDismissal(host, leaver.id);
+  if (departures) {
+    const [target] = players.splice(3, 1);
+    host.send({type: "dismiss", id: target.id});
+    await target.expect("dismissed");
+    await checkRoster();
+    await rejectDismissal(host, target.id);
+  } else await rejectDismissal(host, players[3].id);
+  const last = players.at(-1);
+  last.send({type: "input", input});
+  assert.deepEqual(await host.expect("input"), {type: "input", id: last.id, input});
+  host.send({type: "state", state: {wave: 3}});
+  for (const peer of players.slice(1)) assert.deepEqual((await peer.expect("state")).state, {wave: 3});
   const late = await enter("Опоздавший", code);
   await late.expect("error");
   late.close();
@@ -114,7 +151,8 @@ try {
   for (const peer of players.slice(1)) await peer.expect("closed");
   const stale = await enter("Гость", code);
   await stale.expect("error");
-  console.log("OK · Origin, восемь игроков, отказ девятому, 25 героев, ввод, снимок 64 КиБ, реванш и выход.");
+  console.log("OK · Origin, восемь игроков, отказ девятому, 25 героев, ввод, снимок 64 КиБ, реванш, выход,",
+    departures ? "исключение по команде ведущего." : "запрет исключения на архивной карте.");
 } finally {
   clearTimeout(timeout);
   for (const socket of sockets) socket.close();

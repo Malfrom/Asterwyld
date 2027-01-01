@@ -2,6 +2,8 @@
 // Delayed actions keep their own targets and only run on the simulation host.
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi))
 const live=a=>a?.hp>0 && !a.dead && !a.benched
+const sameRoom=(a,b)=>(a.room||0)===(b.room||0)
+const allowed=(d,e)=>!(d.organic&&(e.structure||e.mechanical))&&!(d.nonhero&&e.hero)
 const pos=a=>({x:a.x,y:a.y})
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
 const near=(units,a,r)=>units.filter(e=>live(e)&&dist(a,e)<=r)
@@ -20,8 +22,37 @@ const centered=new Set(['fan','challenge','quake','weaken'])
 const toggle=new Set(['burn','shot'])
 
 export function createChampions(roster){
-  const {skills,heroes,labels={},rules:r}=roster
-  const states=new WeakMap()
+  const {skills,heroes,labels={},rules:r,spellRules:rules={}}=roster
+  const states=new WeakMap(),summonBases=new WeakMap()
+  // Shared trigger cooldowns and bodies belong to this match, never to the roster.
+  const matches=new WeakMap()
+  function match(ctx){
+    if(!matches.has(ctx))matches.set(ctx,{repeats:new Map(),sounds:new Map(),blocks:new Map(),disabled:new Map(),transformed:new Set(),corpses:[]})
+    return matches.get(ctx)
+  }
+  const heroKinds=new Set([...Object.keys(heroes),...rules.heroKinds??[]])
+  const isHero=e=>e.hero||heroKinds.has(e.kind)||Array.isArray(e.skills)&&e.skills.some(s=>s?.rank!=null)
+  const friendly=(h,ctx,e)=>ctx.heroes?.includes(e)||ctx.summons?.includes(e)||ctx.core===e||h.team!=null&&h.team===e.team
+  function canAttack(h,ctx,e){
+    if(!live(h)||!live(e)||h===e||!sameRoom(h,e)||h.stun>0||h.pausedUntil>ctx.time||h.disarmedUntil>ctx.time)return false
+    if(!friendly(h,ctx,e))return true
+    const f=rules.friendly
+    return !!f&&!(f.protectHeroes&&(ctx.heroes?.includes(e)||isHero(e)))&&e.hp/e.maxHp<=f.allowAtOrBelow
+  }
+  function effect(ctx,caster,id){
+    const cue=rules.effects?.[id]
+    if(typeof cue!=='string')return false
+    fx(ctx,cue,caster)
+    return true
+  }
+  // Keep the companion skill out of the action bar. Its rank replaces the
+  // previous one, and inaccessible learning events cannot grant free powers.
+  function learned(h,id,n){
+    const binding=rules.learn?.[id]
+    if(!binding?.kinds.includes(h.kind)||!binding.helpers[n-1])return false
+    h.helpers[id]=binding.helpers[n-1]
+    return true
+  }
   function state(h){
     if(!states.has(h))states.set(h,{timers:[],party:[h],corpses:[],pulse:1})
     return states.get(h)
@@ -36,7 +67,7 @@ export function createChampions(roster){
     if(p.power)values.push('Сила '+p.power)
     if(p.count)values.push('Число '+p.count)
     if(p.targets)values.push('Цели '+p.targets)
-    if(p.delay)values.push('Задержка '+p.delay+' с')
+    if(p.delay||d.windup)values.push('Задержка '+(p.delay||d.windup)+' с')
     if(p.heal)values.push('Лечение '+p.heal)
     if(p.shred)values.push('Снижение брони '+p.shred)
     if(p.stun)values.push('Оглушение '+p.stun+' с')
@@ -60,6 +91,8 @@ export function createChampions(roster){
     for(const id of [...d.fixed,...extra])if(!h.skills.some(s=>s.id===id))h.skills.push(slot(id,1,true))
     h.points=Math.max(0,h.level-h.skills.reduce((n,s)=>n+(s.fixed?0:s.rank),0))
     h.buffs={};h.form=null;h.formReady=!!d.transform && h.level===r.maxLevel
+    h.helpers={}
+    for(const s of h.skills)if(s.rank)learned(h,s.id,s.rank)
     h.idle=0;h.concealed=false;h.reviveIn=0
     states.delete(h)
   }
@@ -77,7 +110,7 @@ export function createChampions(roster){
   function learn(h,i){
     const s=h.skills[i]
     if(!Number.isInteger(i)||!s||s.fixed||s.rank>=s.max||s.required>h.level||h.points<=0)return false
-    h.points--;s.rank++;sync(s);stats(h)
+    h.points--;s.rank++;learned(h,s.id,s.rank);sync(s);stats(h)
     return true
   }
   function level(h){
@@ -92,9 +125,15 @@ export function createChampions(roster){
     stats(h)
     return true
   }
-  function transform(h){
+  function transform(h,ctx){
     const t=heroes[h.kind]?.transform
     if(!t||h.level!==r.maxLevel||!h.formReady)return false
+    if(t.once&&ctx){
+      const {transformed}=match(ctx)
+      if(transformed.has(h.kind))return false
+      transformed.add(h.kind)
+      for(const a of ctx.heroes??[])for(const unit of [a,a.reserve])if(unit?.kind===h.kind)unit.formReady=false
+    }
     const hp=h.hp/h.maxHp,mana=h.mana/h.maxMana,prior=h.skills
     h.kind=t.to
     prepare(h)
@@ -102,26 +141,62 @@ export function createChampions(roster){
       const old=prior.find(a=>a.id===s.id)
       if(!old)continue
       s.cd=old.cd
-      if(!s.fixed && !heroes[h.kind].initial?.[s.id]){s.rank=old.rank;h.points=Math.max(0,h.points-s.rank);sync(s)}
+      if(!s.fixed && !heroes[h.kind].initial?.[s.id]){s.rank=old.rank;h.points=Math.max(0,h.points-s.rank);learned(h,s.id,s.rank);sync(s)}
     }
     stats(h)
     h.hp=hp*h.maxHp;h.mana=mana*h.maxMana
     return true
   }
-  function stats(h){
-    const d=heroes[h.kind],source=heroes[h.origin]??d, st=state(h),b={...h.bonuses}
+  // Stage transitions purge active effects without reinitializing learned
+  // abilities, equipment, passive helpers or accrued skill points.
+  function reset(h,ctx){
+    if(!roster.spellRules)return
+    const st=state(h)
+    st.timers=[];st.pulse=1;st.party=party(h,ctx)
+    h.buffs={};h.idle=0;h.stun=0;h.reviveIn=0
+    for(const k of ['rooted','chilled','weakUntil','exposed','pausedUntil','disarmedUntil','silencedUntil','invulnerable','invisible'])h[k]=0
+    for(const s of h.skills){s.active=false;s.cd=0;s.lock=0}
+    stats(h)
+  }
+  function passives(h,group,b){
     const seen=new Map()
-    for(const a of st.party){
-      if(a!==h&&!live(a))continue
+    for(const a of group){
+      if(a!==h&&(!live(a)||!sameRoom(a,h)))continue
+      for(const [id,helper] of Object.entries(a.helpers??{})){
+        const rule=rules.learn[id],mods=rule.mods?.[rule.helpers.indexOf(helper)]
+        if(mods&&(a===h||dist(h,a)<=rule.radius))add(b,mods)
+      }
       for(const s of a.skills??[]){
         if(!s.rank||!s.passive)continue
         const p=rank(s)
         if(op(s)==='aura'){
-          if(!p.hostile && dist(h,a)<=p.radius && s.rank>(seen.get(s.id)?.rank??0))seen.set(s.id,s)
+          if(!p.hostile && dist(h,a)<=p.radius && s.rank>(seen.get(s.id)?.skill.rank??0))seen.set(s.id,{skill:s,owner:a})
         }else if(a===h)add(b,p.mods)
       }
     }
-    for(const s of seen.values())add(b,rank(s).mods)
+    for(const {skill:s,owner:a} of seen.values()){
+      const rule=rules.learn?.[s.id],mods=rank(s).mods
+      if(rule?.property&&a.helpers?.[s.id]!==rule.helpers[s.rank-1]){
+        const base={...mods};delete base[rule.property];add(b,base)
+      }else add(b,mods)
+    }
+  }
+  function support(h,ctx,group,dt){
+    if(!rules.summonAuras)return
+    for(const unit of ctx.summons??[]){
+      if(unit.owner!==h.id||!sameRoom(unit,h)||!live(unit)||unit.illusion||unit.structure)continue
+      if(!summonBases.has(unit))summonBases.set(unit,{damage:unit.damage,interval:unit.interval,armor:unit.armor??0})
+      const base=summonBases.get(unit),b={}
+      passives(unit,group,b)
+      unit.damage=base.damage*(1+(b.damageRate??0)+(unit.range>200?b.ranged??0:0))
+      unit.interval=base.interval/clamp(1+(b.speed??0),.1,r.maxSpeed)
+      unit.armor=base.armor+(b.armor??0)
+      if(b.regen||b.regenRate)heal(unit,((b.regen??0)+unit.maxHp*(b.regenRate??0))*dt)
+    }
+  }
+  function stats(h){
+    const d=heroes[h.kind],source=heroes[h.origin]??d, st=state(h),b={...h.bonuses}
+    passives(h,st.party,b)
     h.form=null
     for(const buff of Object.values(h.buffs)){
       add(b,buff.mods)
@@ -208,16 +283,38 @@ export function createChampions(roster){
     if(live(e)&&ctx.enemies.includes(e)&&b.reflect)hit(h,ctx,e,n*b.reflect)
     return amount
   }
-  function killed(h,e){
+  function clearBodies(ctx,room){
+    const {corpses}=match(ctx)
+    for(let i=corpses.length-1;i>=0;i--){
+      if(corpses[i].trainingBody&&corpses[i].room===room)corpses.splice(i,1)
+    }
+  }
+  function killed(h,e,ctx){
+    if(rules.corpses&&ctx){
+      if(e.structure||e.boss||e.master||e.immortal||isHero(e)||e.mechanical)return
+      const {lifetime,limit}=rules.corpses
+      const {corpses}=match(ctx)
+      corpses.push({...pos(e),room:e.room||0,trainingBody:!!e.trainingBody,power:Math.max(1,e.damage||1),until:ctx.time+lifetime,
+        unit:{kind:e.kind,range:e.range,interval:e.interval}})
+      while(corpses.length&&(corpses.length>limit||corpses[0].until<=ctx.time))corpses.shift()
+      return
+    }
+    if(!h)return
     const st=state(h)
     if(!h.skills.some(s=>s.rank&&op(s)==='raise'))return
-    st.corpses.push({...pos(e),power:e.damage??h.damage,left:60})
+    st.corpses.push({...pos(e),room:e.room||0,power:e.damage??h.damage,left:60})
     if(st.corpses.length>1000)st.corpses.shift()
   }
   function attack(h,ctx,e){
-    if(!live(h)||!live(e))return false
+    if(!canAttack(h,ctx,e))return false
     const b=state(h).mods,roll=p=>p>0&&(ctx.random??Math.random)()<p
     if(b.split)return false
+    if(friendly(h,ctx,e)){
+      e.hp=Math.max(0,e.hp-h.damage*armorFactor(e.armor??0))
+      fx(ctx,'hit',e)
+      return true
+    }
+    if(e.disarmedUntil>ctx.time)return false
     let amount=h.damage*(roll(b.critChance)?b.crit:1)
     if(b.stealth){
       amount+=b.stealth
@@ -235,7 +332,7 @@ export function createChampions(roster){
         h.mana-=p.cost;amount+=p.power
         if(p.splash)for(const x of near(ctx.enemies,e,p.radius))if(x!==e)hit(h,ctx,x,p.power*p.splash)
       }
-      if(op(s)!=='trait')continue
+      if(op(s)!=='trait'||!allowed(skills[s.id],e))continue
       const m=p.mods
       if(m.feedback){
         const spent=Math.min(m.feedback,e.mana??0)
@@ -251,7 +348,7 @@ export function createChampions(roster){
       }
       if(roll(m.chance)){
         if(m.mult)amount*=m.mult
-        if(m.bash)stun(e,m.bash)
+        if(m.bash)stun(e,isHero(e)?p.heroStun??m.bash:m.bash)
         if(m.extra){
           amount+=m.extra
           if(m.radius)for(const x of near(ctx.enemies,e,m.radius))if(x!==e)hit(h,ctx,x,m.extra)
@@ -268,28 +365,72 @@ export function createChampions(roster){
   function enemies(h,ctx){
     return ctx.enemies.filter(e=>live(e)&&!e.immortal&&!e.aura&&!(e.wait>ctx.time)&&(e.room||0)===(h.room||0))
   }
+  // Scripted orders may be supplied by map events. They do not create an
+  // additional player skill, nor bypass mana, range or recovery checks.
+  function order(h,ctx,key,e){
+    const o=rules.orders?.[key],{blocks}=match(ctx)
+    if(!o||o.kind!==h.kind||!live(h)||h.stun>0||e?.pausedUntil>ctx.time||
+       !enemies(h,ctx).includes(e)||blocks.get(key)>ctx.time)return false
+    const i=h.skills.findIndex(s=>s.id===o.skill&&s.rank)
+    if(i<0)return false
+    const duration=o.count*o.interval
+    e.pausedUntil=ctx.time+duration
+    blocks.set(key,e.pausedUntil);blocks.set(o.skill,e.pausedUntil)
+    stun(e,duration)
+    for(let j=1;j<=o.count;j++)later(h,o.interval*j,c=>{
+      if(!live(e)||!sameRoom(h,e)||!c.enemies.includes(e))return
+      const a=j*o.step*Math.PI/180,x=e.x+o.radius*Math.cos(a),y=e.y+o.radius*Math.sin(a)
+      if(!c.pass||c.pass(x,y)){
+        fx(c,'step',h,{x,y})
+        h.x=x;h.y=y;h.path=[];h.dx=h.dy=0;h.facing=Math.sign(e.x-x)||1
+      }
+      cast(h,c,i,e,true)
+    })
+    return true
+  }
   function cast(h,ctx,i,target,echo=false){
     const s=h.skills[i]
-    if(!Number.isInteger(i)||!live(h)||h.stun>0||!s?.rank||s.passive||s.cd>0||state(h).mods.split)return false
+    if(!Number.isInteger(i)||!live(h)||h.stun>0||h.pausedUntil>ctx.time||h.silencedUntil>ctx.time||!s?.rank||s.passive||s.cd>0||state(h).mods.split)return false
     const p=rank(s),action=op(s),d=skills[s.id]
+    const {repeats,sounds,blocks,disabled,corpses}=match(ctx)
+    const rule=rules.echoes?.[s.id],ban=disabled.get(h.owner)
+    if(ban?.id===s.id&&ctx.time+1e-8>=ban.from&&ctx.time<ban.until)return false
     if(toggle.has(action)&&s.active){s.active=false;return true}
     if(h.mana<p.cost+(p.reserve??0))return false
-    const foes=enemies(h,ctx),friends=allies(h,ctx,p.range)
-    const direct=aimed.has(action)||p.single,reach=direct?p.range:p.radius
+    const foes=enemies(h,ctx).filter(x=>allowed(d,x)&&!(d.nonhero&&isHero(x)))
+    const friends=d.nonhero?[]:allies(h,ctx,p.range)
+    if(d.structures){
+      for(const a of [...ctx.summons??[],ctx.core])if(live(a)&&sameRoom(h,a)&&dist(h,a)<=p.range&&!friends.includes(a))friends.push(a)
+      friends.sort((a,b)=>a.hp/a.maxHp-b.hp/b.maxHp)
+    }
+    const direct=aimed.has(action)||p.single,reach=direct||action==='coil'?p.range:p.radius
     const list=closest(foes,h,reach)
-    const e=target??list.find(x=>x.id===h.focus)??list[0]
+    const allyTarget=target&&friends.includes(target)
+    const e=target&&!allyTarget?target:list.find(x=>x.id===h.focus)??list[0]
+    if(allyTarget&&(direct||centered.has(action)))return false
     if((direct||centered.has(action))&&(!e||!list.includes(e)))return false
-    const ally=friends[0]??h,wounded=friends.filter(a=>a.hp<a.maxHp)
+    if(action==='ring'&&(e.pausedUntil>ctx.time||e.paused))return false
+    if(target&&['heal','mend','recovery'].includes(action)&&!allyTarget)return false
+    const ally=allyTarget?target:friends[0]??h,wounded=friends.filter(a=>a.hp<a.maxHp)
+    if(allyTarget&&wounded.includes(target))wounded.unshift(...wounded.splice(wounded.indexOf(target),1))
     if(['heal','mend','recovery'].includes(action)&&!wounded.length)return false
     if(action==='repair'&&!allies(h,ctx,p.radius).some(a=>a.mana<a.maxMana))return false
-    if(action==='coil'&&!wounded.length&&(!e||dist(h,e)>p.range))return false
-    const corpses=state(h).corpses.filter(a=>dist(h,a)<=p.radius).slice(-p.count)
-    if(action==='raise'&&!corpses.length)return false
+    if(action==='coil'){
+      if(target&&!allyTarget){if(!list.includes(target))return false;wounded.length=0}
+      if(!wounded.length&&!list.includes(e))return false
+    }
+    const bodies=action==='raise'?[...corpses,...state(h).corpses].filter(a=>
+      (a.until==null||a.until>ctx.time)&&sameRoom(a,h)&&dist(h,a)<=p.radius).slice(-p.count):[]
+    if(action==='raise'&&!bodies.length)return false
     if(action==='drain'&&h.buffs.drain)return false
-    const repeated=d.echo?.kind===h.kind&&!echo
-    if(repeated&&s.lock>0)return false
+    const repeated=d.echo?.kind===h.kind&&!echo&&!(blocks.get(s.id)>ctx.time+1e-8)&&!(repeats.get(s.id)>ctx.time+1e-8)
+    if(repeated&&s.lock>1e-8)return false
     if(action!=='shot')h.mana-=p.cost
     s.cd=p.cooldown;h.idle=0;h.concealed=false
+    if(rule?.sound&&d.echo?.kind===h.kind&&!(sounds.get(s.id)>ctx.time)){
+      sounds.set(s.id,ctx.time+rule.gap);fx(ctx,rule.sound,h)
+      if(rule.owners?.includes(h.owner))disabled.set(h.owner,{id:s.id,from:ctx.time+d.echo.delay*(d.echo.count+1),until:ctx.time+rule.gap})
+    }
     const area=(center,radius,units=foes)=>near(units,center,radius)
     const summon=(at,n)=>{for(let j=0;j<n;j++){
       const a=2*Math.PI*j/n,r=n>1?95:0
@@ -315,7 +456,10 @@ export function createChampions(roster){
         cue='heal';break
       case 'recovery':
         later(h,p.delay,c=>{
-          if(live(ally)&&dist(h,ally)<=p.range){heal(ally,p.fraction*(ally.maxHp-ally.hp));fx(c,'heal',ally)}
+          if(!live(ally)||!sameRoom(h,ally)||dist(h,ally)>p.range)return
+          const amount=(d.wounds?.coefficient??-p.fraction)*(ally.maxHp-ally.hp)
+          heal(ally,-amount);fx(c,'heal',ally);effect(c,h,s.id)
+          if(d.wounds)c.textTag?.(ally,Math.trunc(amount),d.wounds.fade,d.wounds.lifetime)
         });point=ally;break
       case 'reset':
         for(const q of ally.skills)if(q!==s&&!q.passive)q.cd=0
@@ -351,31 +495,48 @@ export function createChampions(roster){
         }
         cue='portal';break
       }
-      case 'mirror':
-        for(let j=0;j<p.count;j++)ctx.summon(h,h.x+80*Math.cos(j*2.4),h.y+80*Math.sin(j*2.4),p.duration,h.damage*p.fraction,{range:h.range,interval:h.interval})
+      case 'mirror':{
+        const u=heroes[h.kind],source=heroes[h.origin]??u,mode=rules.illusions
+        const base=key=>{
+          const i=['str','agi','int'].indexOf(key)
+          return Math.floor(source.stats[i]+(h.level-1)*source.growth[i])
+        }
+        const weapon=u.damage+(u.dice??0)*((u.sides??0)+1)/2
+        const damage=mode?.attackBonus===false?Math.round(weapon+base(u.primary)*r.attackPerPoint):h.damage
+        const interval=mode?.speedBonus===false?u.interval/clamp(1+r.speedPerAgi*base('agi'),.1,r.maxSpeed):h.interval
+        const armor=mode?.armorBonus===false?u.armor+r.armorBase+r.armorPerAgi*base('agi'):h.armor
+        for(let j=0;j<p.count;j++)ctx.summon(h,h.x+80*Math.cos(j*2.4),h.y+80*Math.sin(j*2.4),p.duration,damage*p.fraction,{range:h.range,interval,armor,illusion:true})
         cue='portal';break
-      case 'raise':
-        for(const corpse of corpses)ctx.summon(h,corpse.x,corpse.y,p.duration,corpse.power)
-        state(h).corpses=state(h).corpses.filter(x=>!corpses.includes(x))
+      }
+      case 'raise':{
+        for(const body of bodies)ctx.summon(h,body.x,body.y,p.duration,body.power,body.unit)
+        const used=new Set(bodies)
+        for(let j=corpses.length-1;j>=0;j--)if(used.has(corpses[j]))corpses.splice(j,1)
+        state(h).corpses=state(h).corpses.filter(x=>!used.has(x))
         cue='respawn';break
+      }
       case 'mine':{
         const at=pos(closest(foes,h,p.range)[0]??h)
+        const room=h.room||0
         point=at
         later(h,p.delay,c=>{
+          if((h.room||0)!==room)return
           const group=near(enemies(h,c),at,p.radius)
           if(group.some(x=>dist(x,at)<=p.trigger)){
             for(const x of group)hit(h,c,x,dist(x,at)<=p.inner?p.power:p.outer)
-            fx(c,'blast',at);return false
+            for(const k of d.detonation??['blast'])fx(c,k,at)
+            return false
           }
         },Math.ceil((p.duration-p.delay)/.1),.1)
         cue='ready';break
       }
       case 'ring':{
         stun(e,p.stun);point=e
-        const at=pos(e)
+        if(d.pillars)e.pausedUntil=ctx.time+p.stun
         for(let j=1;j<=p.count;j++)later(h,j*p.delay,c=>{
+          if(!sameRoom(h,e))return
           const a=j*2*Math.PI/p.count
-          c.summon(h,at.x+p.radius*Math.cos(a),at.y+p.radius*Math.sin(a),p.duration,p.power,{range:p.range,stationary:true,interval:1})
+          c.summon(h,e.x+p.radius*Math.cos(a),e.y+p.radius*Math.sin(a),p.duration,p.power,d.pillars??{range:p.range,stationary:true,interval:1})
         })
         cue='freeze';break
       }
@@ -414,7 +575,8 @@ export function createChampions(roster){
         for(const x of xs){
           if(action==='stun')stun(x,p.duration)
           if(action==='quake')slow(x,p.duration)
-          if(p.weak||p.shred||action==='silence')mark(x,s.id,ctx,p.duration,{weak:action==='silence'?1:p.weak,shred:p.shred})
+          if(d.silenceSpells)x.silencedUntil=Math.max(x.silencedUntil||0,ctx.time+p.duration)
+          else if(p.weak||p.shred||action==='silence')mark(x,s.id,ctx,p.duration,{weak:action==='silence'?1:p.weak,shred:p.shred})
           hit(h,ctx,x,p.power)
         }
         cue=action==='stun'?'freeze':'quake';break
@@ -423,9 +585,12 @@ export function createChampions(roster){
         stun(e,p.stun);hit(h,ctx,e,p.power);point=e;cue='bolt';break
       case 'storm':{
         if(p.immune)buff(h,s.id,{immune:1},p.duration)
-        if(p.heal)later(h,p.delay,c=>{
-          for(const a of allies(h,c,p.radius))heal(a,p.heal)
-          fx(c,'heal',h)
+        if(p.heal&&(!d.healer||h.kind===d.healer))later(h,p.delay,c=>{
+          const amount=rank(s).heal
+          for(const a of near([...party(h,c),...c.summons??[]],h,p.radius)){
+            if(a.structure||!sameRoom(h,a))continue
+            heal(a,amount);fx(c,'heal',a)
+          }
         })
         const pulse=c=>{
           const xs=closest(enemies(h,c),h,p.radius)
@@ -455,7 +620,18 @@ export function createChampions(roster){
         cue=null;break
       }
       case 'poison':case 'bind':case 'hex':case 'drain':{
+        if(d.windup){
+          let landed=false
+          later(h,d.windup,c=>{
+            if(!live(e)||!sameRoom(h,e)||!c.enemies.includes(e)||dist(h,e)>p.range||h.stun>0)return
+            landed=true
+            slow(e,p.duration);hit(h,c,e,p.power);fx(c,'bolt',h,e);effect(c,h,s.id)
+          })
+          later(h,d.windup+p.period,c=>landed&&live(e)&&sameRoom(h,e)?hit(h,c,e,p.dot):false,Math.floor(p.duration/p.period),p.period)
+          cue='ready';break
+        }
         if(action==='bind')stun(e,p.duration)
+        if(d.disarm)e.disarmedUntil=Math.max(e.disarmedUntil||0,ctx.time+p.duration)
         if(action==='poison'){slow(e,p.duration);hit(h,ctx,e,p.power)}
         if(action==='hex'){slow(e,p.duration);mark(e,s.id,ctx,p.duration,{expose:p.expose})}
         if(action==='drain')buff(h,'drain',{},p.duration)
@@ -480,14 +656,17 @@ export function createChampions(roster){
       default:throw new Error('Неизвестный тип умения '+action)
     }
     if(cue)fx(ctx,cue,h,point)
+    if(action!=='recovery'&&!d.windup)effect(ctx,h,s.id)
     if(repeated){
       s.lock=d.echo.delay*(d.echo.count+1)
+      if(rule)repeats.set(s.id,ctx.time+s.lock)
       later(h,d.echo.delay,c=>{cast(h,c,i,direct?e:undefined,true)},d.echo.count,d.echo.delay)
     }
     return true
   }
   function step(h,ctx,dt){
     if(!(dt>0)||!Number.isFinite(dt))return
+    if(h.formReady&&heroes[h.kind].transform?.once&&match(ctx).transformed.has(h.kind))h.formReady=false
     const st=state(h)
     for(const s of h.skills){
       s.cd=Math.max(0,s.cd-dt)
@@ -495,6 +674,7 @@ export function createChampions(roster){
     }
     if(!live(h))return
     st.party=party(h,ctx)
+    support(h,ctx,st.party,dt)
     h.idle+=dt
     for(const [id,b] of Object.entries(h.buffs))if((b.left-=dt)<=1e-8)delete h.buffs[id]
     stats(h)
@@ -511,7 +691,7 @@ export function createChampions(roster){
       st.pulse++
       for(const s of h.skills)if(s.rank){
         const p=rank(s),power=op(s)==='burn'&&s.active?p.power:p.mods?.burn
-        if(power)for(const e of near(enemies(h,ctx),h,p.radius))hit(h,ctx,e,power)
+        if(power)for(const e of near(enemies(h,ctx),h,p.radius))if(allowed(skills[s.id],e))hit(h,ctx,e,power)
       }
     }
     const queued=st.timers
@@ -525,5 +705,5 @@ export function createChampions(roster){
       if(t.count>0)st.timers.push(t)
     }
   }
-  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed}
+  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed,clearBodies,canAttack,effect,order,reset}
 }

@@ -124,7 +124,8 @@ export function createGoods(goods){
     const t=ctx.time,result=[]
     for(const list of [summoned,wards,reveal])for(let i=list.length-1;i>=0;i--)if(list[i].expires<=t)list.splice(i,1)
     for(const spot of reveal)for(const e of ctx.enemies??[])if(distance(e,spot)<=spot.radius){
-      e.invisible=0;e.hidden=false;e.revealedUntil=spot.expires
+      if(!ctx.sharedSight){e.invisible=0;e.hidden=false}
+      e.revealedUntil=Math.max(e.revealedUntil||0,spot.expires)
     }
     const {period,repeat,sequence}=cycle
     while((periods+1)*period<=t){
@@ -141,13 +142,14 @@ export function createGoods(goods){
   function apply(h,ctx,action,target){
     const allies=action.radius?party(h,ctx).filter(a=>distance(h,a)<=action.radius):[h]
     const living=allies.filter(alive)
-    const spot={x:h.x,y:h.y,radius:action.radius,expires:ctx.time+action.seconds}
+    const spot={owner:h.id,x:h.x,y:h.y,radius:action.radius,expires:ctx.time+action.seconds}
     switch(action.type){
       case 'heal':
       case 'restore':
         for(const a of living){
-          a.hp=Math.min(a.maxHp,a.hp+(action.hp??(action.type==='restore'?a.maxHp:0)))
-          a.mana=Math.min(a.maxMana,a.mana+(action.mana??(action.type==='restore'?a.maxMana:0)))
+          const cap=a!==h?action.allyLimit??Infinity:Infinity
+          a.hp=Math.min(a.maxHp,a.hp+Math.min(cap,action.hp??(action.type==='restore'?a.maxHp:0)))
+          a.mana=Math.min(a.maxMana,a.mana+Math.min(cap,action.mana??(action.type==='restore'?a.maxMana:0)))
           ctx.fx?.('heal',a.x,a.y)
         }
         break
@@ -177,7 +179,7 @@ export function createGoods(goods){
       case 'slow':target.slow=Math.max(target.slow??0,action.seconds);break
       case 'ward':wards.push({...spot,rate:action.rate});ctx.fx?.('heal',h.x,h.y);break
       case 'reveal':reveal.push(spot);ctx.fx?.('nova',h.x,h.y);break
-      case 'shop':summoned.push({id:action.shop,x:h.x,y:h.y,expires:spot.expires});break
+      case 'shop':summoned.push({id:action.shop,owner:h.id,x:h.x,y:h.y,expires:spot.expires});break
       case 'revive':
         for(const ally of allies)if(!alive(ally)){
           if(ctx.revive)ctx.revive(ally)
@@ -295,6 +297,11 @@ export function createGoods(goods){
     h.gold=Math.max(0,h.gold-revive.cost)
     return {ok:true,seconds:revive.seconds,home:true,message:'Возвращение к крепости'}
   }
-  return {init,reward,kill,death,step,tick,buy,books,use,pickup,drop,summoned,
+  function removeOwner(id){
+    for(const list of [summoned,wards,reveal])for(let i=list.length-1;i>=0;i--){
+      if(list[i].owner===id)list.splice(i,1)
+    }
+  }
+  return {init,reward,kill,death,step,tick,buy,books,use,pickup,drop,summoned,removeOwner,reveal,
     refresh:(h,ctx)=>bonuses(h,ctx,true)}
 }

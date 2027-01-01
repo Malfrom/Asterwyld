@@ -14,7 +14,9 @@ const calls=[]
 const ai=createTactics(map,state,{random:()=>0,fx:()=>{},hurt:(h,e,n)=>{damage+=n},
  spawn:kind=>{calls.push(kind);return make(kind)}})
 const ids=new Set(Object.values(map.types).flatMap(t=>t.skills))
-assert.equal(ids.size,75)
+for(const list of Object.values(map.encounters.corridor))for(const id of list)ids.add(id)
+for(const boss of [map.encounters.keep,map.encounters.final])for(const [id] of boss.skills)ids.add(id)
+assert.equal(ids.size,81)
 assert.deepEqual(new Set(Object.keys(map.tactics)),ids)
 for(const id of ids){
  const e=make('test')
@@ -58,4 +60,4 @@ assert.equal(state.zones.length,32)
 hero.room=31;damage=0;state.time=20;ai.tick()
 assert.equal(damage,0)
 assert.equal(state.zones.length,0)
-console.log('OK · 75 bindings, casts, cooldowns, summon, warning, network copy, radius, dodging, arena isolation')
+console.log('OK · '+ids.size+' bindings, casts, cooldowns, summon, warning, network copy, radius, dodging, arena isolation')

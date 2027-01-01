@@ -1,16 +1,22 @@
 // Host-only enemy actions. A map owns the bindings, timings, radii and tuning.
 const near=(a,b,r)=>Math.hypot(a.x-b.x,a.y-b.y)<=r
 const live=u=>u.hp>0&&!u.benched
-export function createTactics(map,s,{spawn,hurt,fx,random=Math.random}){
+export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
  const rules=map.tactics||{}
  s.zones=[]
  function init(e){
-  const ids=map.types[e.kind]?.skills||[]
-  e.traits=ids.map(id=>rules[id]).filter(Boolean)
+  const ids=e.skills??map.types[e.kind]?.skills??[]
+  e.traits=ids.filter(id=>rules[id]).map(id=>{
+   const rule=rules[id],power=rule.powers?.[(e.ranks?.[id]??1)-1]??rule.power
+   return {...rule,id,power}
+  })
   e.casts=e.traits.filter(a=>a.cd).map((a,i)=>({a,at:Math.max(s.time,e.wait||0)+1+i*3}))
   e.ambient=e.traits.filter(a=>a.radius!=null&&!a.cd)
   e.onHit=e.traits.filter(a=>['critical','bash','leech','siphon','chill','splash'].includes(a.op))
   for(const a of e.traits){
+   if(a.op==='attackBonus')e.damage=(e.damage||0)+a.power
+   if(a.op==='rebirth')e.rebirth=a
+   if(a.op==='block')effect?.(e,a.id)
    if(a.op==='range')e.range+=a.power
    if(a.op==='evade')e.evade=a.chance
    if(a.op==='block'||a.op==='barrier')e.resist=Math.max(e.resist||0,a.power)
@@ -24,6 +30,7 @@ export function createTactics(map,s,{spawn,hurt,fx,random=Math.random}){
   if(e.pulseAt>s.time)return
   e.pulseAt=s.time+1
   for(const a of e.ambient){
+   if(a.op==='drums'&&!e.drums){effect?.(e,a.id);e.drums=true}
    if(['vulnerable','frost','drain','manaField','burn'].includes(a.op)){
     for(const h of targets(e,e,a.radius)){
      if(a.op==='vulnerable'){h.exposed=s.time+1.05;h.vulnerability=a.power}
@@ -90,6 +97,12 @@ export function createTactics(map,s,{spawn,hurt,fx,random=Math.random}){
      break
     case 'root':
      h.rooted=s.time+a.duration;fx('freeze',h.x,h.y);break
+    case 'lifeDrain':{
+     const before=h.hp
+     fx('bolt',h.x,h.y,e.x,e.y);hurt(h,e,a.power)
+     e.hp=Math.min(e.maxHp,e.hp+Math.max(0,before-h.hp))
+     break
+    }
     case 'chain':case 'bolt':case 'quake':{
      const group=a.op==='quake'?party():a.op==='chain'?party().slice(0,a.count):a.radius?targets(e,h,a.radius):[h]
      if(!group.length)continue
@@ -123,6 +136,7 @@ export function createTactics(map,s,{spawn,hurt,fx,random=Math.random}){
      fx('warn',h.x,h.y);break
     default:continue
    }
+   effect?.(e,a.id)
    c.at=s.time+a.cd
    return true
   }

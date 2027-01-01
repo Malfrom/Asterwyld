@@ -105,9 +105,33 @@ public sealed class GuestConnection : IDisposable
             board.Phase is not ("lobby" or "play" or "end" or "reveal"))
             throw new InvalidDataException();
 
+        if (board.Lineup is { } lineup)
+        {
+            if (!allowBastion || board.Game != "bastion" || board.Phase != "play" ||
+                lineup.Revision < 1 || lineup.Members is not { Length: >= 2 and <= Catalog.Limit } ||
+                board.Revision - lineup.Revision != lineup.Members.Length - board.Members.Length ||
+                lineup.Members[0] != board.Members[0])
+                throw new InvalidDataException();
+            ValidateMembers(lineup.Members);
+            if (lineup.Members.Any(m => m.Ready) ||
+                !lineup.Members.Where(m => board.Members.Contains(m)).SequenceEqual(board.Members))
+                throw new InvalidDataException();
+        }
+        ValidateMembers(board.Members);
+        if (!board.Members.Any(m => m.Id == guestId) || board.Members[0].Id == guestId)
+            throw new InvalidDataException();
+        if (board.Game == "bastion" && (!allowBastion || board.Phase is not ("lobby" or "play") ||
+            board.Map != null || board.Offer != null || board.Position != 0 || board.Collected != 0 ||
+            board.Cleared != "" || board.Turn != 0 || board.Remaining != 0 || board.Cards.Any(c => c != 0) ||
+            board.Members[0].Ready || (board.Phase == "play" && board.Members.Any(m => m.Ready))))
+            throw new InvalidDataException();
+    }
+
+    private static void ValidateMembers(Member[] members)
+    {
         var ids = new HashSet<Guid>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var member in board.Members)
+        foreach (var member in members)
         {
             if (member == null || member.Id == Guid.Empty || !ids.Add(member.Id) ||
                 !Catalog.Heroes.Contains(member.Hero) ||
@@ -116,13 +140,6 @@ public sealed class GuestConnection : IDisposable
                 !names.Add(member.Name))
                 throw new InvalidDataException();
         }
-        if (!ids.Contains(guestId) || board.Members[0].Id == guestId)
-            throw new InvalidDataException();
-        if (board.Game == "bastion" && (!allowBastion || board.Phase is not ("lobby" or "play") ||
-            board.Map != null || board.Offer != null || board.Position != 0 || board.Collected != 0 ||
-            board.Cleared != "" || board.Turn != 0 || board.Remaining != 0 || board.Cards.Any(c => c != 0) ||
-            board.Members[0].Ready || (board.Phase == "play" && board.Members.Any(m => m.Ready))))
-            throw new InvalidDataException();
     }
 
     public void Dispose() => http.Dispose();

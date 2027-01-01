@@ -1,4 +1,5 @@
 import {drawPortrait} from './portraits.mjs'
+import {fogLayer,visibleState,canSee} from './vision.mjs'
 const tau=2*Math.PI
 const clamp=(v,l,r)=>Math.max(l,Math.min(v,r))
 const hash=i=>{const x=Math.sin(i*12.33+1.723)*10164;return x-Math.floor(x)}
@@ -76,6 +77,7 @@ function land(map){
 export function createView(canvas,mini,map,roster,goods){
  const c=canvas.getContext('2d'),mc=mini.getContext('2d')
  const floor=land(map),scale=map.tile/25
+ const fog=fogLayer(map)
  const ids=Object.keys(roster.heroes)
  const W=floor.width*scale,H=floor.height*scale
  const [x0,y0]=map.origin
@@ -120,8 +122,9 @@ export function createView(canvas,mini,map,roster,goods){
   c.restore()
  }
  function beast(e,x,y,t){
-  const b=e.boss,col=e.stun||e.slow?'#79c9ff':e.final&&e.hp<e.maxHp*.25?'#7b84ff':b?'#ff8b57':e.kind[0]==='u'?'#d1a2ed':e.kind[0]==='e'?'#86ca9b':'#e66660'
-  c.save();c.translate(x,y);c.scale(b?1.7:1,b?1.7:1)
+  const b=e.boss,col=e.echo?'#be91ff':e.tint===2?'#7b84ff':e.tint===1?'#ff3939':e.stun||e.slow?'#79c9ff':e.final&&!map.encounters&&e.hp<e.maxHp*.25?'#7b84ff':b?'#ff8b57':e.kind[0]==='u'?'#d1a2ed':e.kind[0]==='e'?'#86ca9b':'#e66660'
+  const size=(b?1.7:1)*(e.echo?map.encounters?.scene.scale||1:1)
+  c.save();c.translate(x,y);c.scale(size,size)
   circle(c,0,0,11,'#08131d8a')
   if(b)ring(0,0,17,col,.33*t)
   c.translate(0,-7+Math.sin(t*5+e.id)*1.6)
@@ -139,9 +142,26 @@ export function createView(canvas,mini,map,roster,goods){
   if(b)label(x,y-61,map.types[e.kind]?.name||roster.heroes[e.kind]?.name||'Тень')
  }
  function draw(s,me,t){
+  s=visibleState(s)
+  const mask=fog(s.vision)
   const self=s.heroes.find(h=>h.id===me)
   if(!self)return
-  if(cam.track){cam.x=self.x;cam.y=self.y}
+  const scene=s.stage==='scene'&&map.encounters?.scene
+  const elapsed=scene?scene.duration-(s.deadline-s.time):0
+  const award=map.encounters?.podium
+  const results=s.stage==='results'?map.ending.countdown-(s.deadline-s.time):-1
+  const podium=award&&results>=award.delay&&results<award.delay+award.freeze
+  const saved={...cam}
+  if(scene||podium){
+   const [x,y]=map.regions[map.last.region]
+   cam.x=x;cam.y=y
+   if(scene){
+    const b=scene.beats
+    const zoom=clamp((elapsed-b.approach)/(b.clash-b.approach),0,1)*clamp((b.assemble-elapsed)/6,0,1)
+    cam.zoom=.185+.32*zoom
+    cam.x+=65*zoom*Math.sin(elapsed*tau/12);cam.y+=48*zoom*Math.cos(elapsed*tau/12)
+   }else cam.zoom=.62
+  }else if(cam.track){cam.x=self.x;cam.y=self.y}
   c.fillStyle='#0a141c';c.fillRect(0,0,1280,720)
   c.drawImage(floor,px(x0),py(y0+H),W*cam.zoom,H*cam.zoom)
   for(const [id,p] of Object.entries(map.anchors))if(!s.open.includes(+id)){
@@ -177,7 +197,12 @@ export function createView(canvas,mini,map,roster,goods){
    else beast(e,x,y,t)
    if(e.id===self.focus)ring(x,y,32,'#ffce87',t)
   }
-  for(const u of s.summons){const x=px(u.x),y=py(u.y);pool(c,x,y,28,'#96edffbb');gem(c,x,y-8,11,'#758efe')}
+  for(const u of s.summons){
+   const x=px(u.x),y=py(u.y)
+   pool(c,x,y,28,'#96edffbb')
+   gem(c,x,y-8,u.defender?18:11,u.defender?'#ffc974':'#758efe')
+   if(u.defender)label(x,y-38,'Защитник','#ffdf94')
+  }
   for(const h of s.heroes){
    const x=px(h.x),y=py(h.y),hero=roster.heroes[h.kind],own=h===self
    c.save();c.globalAlpha=h.hp>0?1:.42
@@ -190,6 +215,17 @@ export function createView(canvas,mini,map,roster,goods){
    c.restore()
   }
 
+  for(const v of s.support||[])if(v.room===self.room){
+   const x=px(v.x),y=py(v.y)
+   if(v.corpse){circle(c,x,y,8,'#412f29','#dab694');label(x,y+5,'✕','#eed8bb',12)}
+   else{pool(c,x,y,25,'#4de5c7ba');gem(c,x,y-6,9,'#83fad6')}
+  }
+  for(const v of s.tags||[]){
+   const age=s.time-v.at
+   if(age<0||age>=v.life)continue
+   c.save();c.globalAlpha=Math.min(1,(v.life-age)/Math.max(.01,v.life-v.fade))
+   label(px(v.x),py(v.y)-76-age*29,String(v.value),'#bcffaa',20);c.restore()
+  }
   for(const a of s.fx){
    const f=clamp((s.time-a.at)/.6,0,1),x=px(a.x),y=py(a.y)-14,X=px(a.tx),Y=py(a.ty)-14
    c.save();c.globalAlpha=1-f
@@ -205,6 +241,7 @@ export function createView(canvas,mini,map,roster,goods){
    }else pool(c,x,y,32,color+'99')
    c.restore()
   }
+  if(mask)c.drawImage(mask,px(x0),py(y0+H),W*cam.zoom,H*cam.zoom)
   for(const p of s.targets){
    const x=px(p.x),y=py(p.y),dx=x-640,dy=y-320
    const l=Math.max(1,Math.abs(dx)/568,Math.abs(dy)/209)
@@ -219,15 +256,30 @@ export function createView(canvas,mini,map,roster,goods){
   if(self.respawn>0)label(640,310,'Возрождение через '+Math.ceil(self.respawn)+' с','#ffd692',25)
   if(self.benched)label(640,310,'Вы выбыли до конца испытания','#ffd692',25)
   else if(s.event?.kind==='duel'&&s.event.who!==self.id)label(640,190,'Дождитесь окончания поединка союзника','#ffd692',18)
-  if(s.stage==='scene')label(640,235,'Последнее видение Архонта','#ffcc7c',29)
+  if(scene){
+   const caption=scene.captions.filter(([at])=>elapsed>=at).at(-1)?.[1]
+   const b=scene.beats
+   if(elapsed>=b.clash&&elapsed<b.fall)ring(px(map.regions[map.last.region][0]),py(map.regions[map.last.region][1]),120,'#cfa9ff8c',elapsed*.4)
+   c.fillStyle='#061322d9';c.fillRect(0,480,1280,52)
+   label(640,514,caption||map.objective.scene,'#ffe2a8',21)
+  }else if(s.stage==='scene')label(640,235,map.objective.scene,'#ffcc7c',29)
+  if(podium){
+   const sorted=s.heroes.slice().sort((a,b)=>b.score-a.score)
+   const x=937,y=162
+   c.fillStyle='#061322e8';c.fillRect(x,y,292,64+sorted.length*33)
+   label(x+146,y+32,'Итоги осады','#ffe2a8',19)
+   sorted.forEach((h,i)=>label(x+146,y+68+33*i,(i+1)+'.  '+h.name.slice(0,15)+'   ·   '+h.score,i===0?'#ffce69':'#b4e8df',15))
+  }
   if(s.event)label(640,155,({trial:'Личные комнаты',survival:'Выживание',duel:'Поединок'})[s.event.kind]+' · '+Math.max(0,Math.ceil(s.event.end-s.time))+' с')
   const w=mini.width,h=mini.height
   const mx=x=>(x-x0)/W*w,my=y=>(y0+H-y)/H*h
   mc.fillStyle='#061728';mc.fillRect(0,0,w,h);mc.drawImage(floor,0,0,w,h)
+  if(mask)mc.drawImage(mask,0,0,w,h)
   for(const [list,col,r] of [[s.enemies,'#ff615c',1.5],[goods.placements,'#ffc460',2],[s.heroes,'#8efaff',3],[s.targets,'#fff380',4],[[self],'#ffffff',3]]){
-   for(const p of list)circle(mc,mx(p.x),my(p.y),r,col)
+   for(const p of list)if(list!==goods.placements||canSee(s,p))circle(mc,mx(p.x),my(p.y),r,col)
   }
   mc.strokeStyle='#ffeda7';mc.lineWidth=1.5;mc.strokeRect(mx(cam.x-640/cam.zoom),my(cam.y+315/cam.zoom),1280/cam.zoom/W*w,610/cam.zoom/H*h)
+  if(scene||podium)Object.assign(cam,saved)
  }
  return {draw,world,mapPoint,cam,move}
 }

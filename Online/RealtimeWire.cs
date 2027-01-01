@@ -23,6 +23,9 @@ internal sealed class RealtimeWire
     internal static bool Active([NotNullWhen(true)] Board? board) =>
         board is { Game: "bastion", Phase: "play", Revision: > 0 };
 
+    // Roster changes advance the lobby revision without starting a new battle.
+    internal static int Match(Board board) => board.Lineup?.Revision ?? board.Revision;
+
     internal static byte[][] Encode(string json, bool host, int revision, int sequence)
     {
         int limit = host ? MaxState : MaxInput;
