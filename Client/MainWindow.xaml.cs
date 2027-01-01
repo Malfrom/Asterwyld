@@ -102,20 +102,22 @@ public partial class MainWindow : Window
         Add(Text("Имя игрока", 16, Dim));
         Add(name, 6);
         ShowMaps(inLobby: false, installed);
-        var files = new UniformGrid { Columns = 2 };
+        void AddButtonRow(Button left, Button right, int gap)
+        {
+            left.Margin = new Thickness(0,0,5,0);
+            right.Margin = new Thickness(5,0,0,0);
+            Add(new UniformGrid { Columns = 2, Children = { left, right } }, gap);
+        }
+
         var find = ButtonFor("Найти карту", GitMaps);
         find.ToolTip = "Поиск и загрузка карт с GitHub";
-        find.Margin = new Thickness(0,0,5,0);
-        files.Children.Add(find);
         var import = ButtonFor("+  Добавить", LoadAdventure);
         import.ToolTip = "Добавить карту из файла";
-        import.Margin = new Thickness(5,0,0,0);
-        files.Children.Add(import);
-        Add(files, 12);
+        AddButtonRow(find, import, 12);
+
         var create = ButtonFor("Создать комнату", () => { if (configuration != null) ChooseNetwork(); else _ = Enter(null); }, true);
         create.IsEnabled = customMap != null;
-        Add(create, 16);
-        Add(ButtonFor("Войти по приглашению", JoinPage), 10);
+        AddButtonRow(create, ButtonFor("Войти по приглашению", JoinPage), 14);
     }
 
     private void JoinPage()
