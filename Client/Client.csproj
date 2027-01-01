@@ -4,9 +4,9 @@
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <IncludeAllContentForSelfExtract Condition="'$(PublishSingleFile)' == 'true' and '$(EnableEOS)' == 'true'">true</IncludeAllContentForSelfExtract>
-    <AssemblyName>RuneHall</AssemblyName>
-    <ApplicationIcon>../Packaging/RuneHall.ico</ApplicationIcon>
-    <RootNamespace>RuneHall</RootNamespace>
+    <AssemblyName>Asterwyld</AssemblyName>
+    <ApplicationIcon>../Packaging/Asterwyld.ico</ApplicationIcon>
+    <RootNamespace>Asterwyld</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Online/Online.csproj" />

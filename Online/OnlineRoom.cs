@@ -1,6 +1,6 @@
 using Epic.OnlineServices;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public sealed class OnlineRoom : IOnlineRoom
 {

@@ -4,6 +4,6 @@
     <ProjectReference Include="../EpicSdk/EpicSdk.csproj" Condition="'$(EnableEOS)' == 'true'"/>
     <Compile Remove="EosRuntime.cs;EosLobby.cs;EosPackets.cs;OnlineRoom.cs" Condition="'$(EnableEOS)' != 'true'"/>
     <InternalsVisibleTo Include="Tests"/>
-    <EmbeddedResource Include="eos.local.json" LogicalName="RuneHall.eos.json" Condition="'$(EnableEOS)' == 'true' and Exists('eos.local.json')" />
+    <EmbeddedResource Include="eos.local.json" LogicalName="Asterwyld.eos.json" Condition="'$(EnableEOS)' == 'true' and Exists('eos.local.json')" />
   </ItemGroup>
 </Project>

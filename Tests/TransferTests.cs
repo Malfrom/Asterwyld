@@ -1,5 +1,5 @@
 using System.Net;
-using RuneHall;
+using Asterwyld;
 
 internal static class TransferTests
 {
@@ -11,7 +11,7 @@ internal static class TransferTests
 
     public static async Task Run()
     {
-        var map = AdventureMap.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "sample.runehall")));
+        var map = AdventureMap.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "sample.asterwyld")));
         var server = new PeerHost("Хост", "adventure", map);
         var join = server.Handle("test-peer", new(1, Catalog.Protocol, "Гость", null));
         var preview = join.Board!;

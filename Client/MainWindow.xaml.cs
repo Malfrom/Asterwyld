@@ -8,13 +8,15 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public partial class MainWindow : Window
 {
     private readonly TextBox name = new() { MaxLength = 18, Text = $"Странник{Random.Shared.Next(100, 1000)}" };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(450) };
-    private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RuneHall", "name.txt");
+    private static string ProfilePath(string app) =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), app, "name.txt");
+    private readonly string profile = ProfilePath("Asterwyld");
     private AdventureMap? customMap;
     private Game chosen = Catalog.Games[0];
     private DirectHost? host;
@@ -34,7 +36,18 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        try { if (File.Exists(profile)) name.Text = File.ReadAllText(profile).Trim(); } catch (Exception) { }
+        foreach (var path in new[] { profile, ProfilePath("RuneHall") })
+        {
+            try
+            {
+                if (!File.Exists(path)) continue;
+                var savedName = File.ReadAllText(path).Trim();
+                if (savedName.Length == 0) continue;
+                name.Text = savedName;
+                break;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         timer.Tick += async (_, _) => await Poll();
         Home();
     }

@@ -1,5 +1,15 @@
-using RuneHall;
+using Asterwyld;
 using System.Net;
+
+if (args is ["--eos-smoke"])
+{
+#if WITH_EOS
+    EosSmoke.Run();
+    return;
+#else
+    throw new InvalidOperationException("Для проверки сети нужна сборка с SDK Epic.");
+#endif
+}
 
 static void Check(bool success, string label)
 {
@@ -13,7 +23,7 @@ static async Task Reject(Func<Task> action, string label, int status = 400)
     throw new Exception(label);
 }
 Check(Versions.Stable("v0.10.0") > Versions.Stable("v0.9.9") &&
-    Versions.Stable("v0.2.0-beta") == null, "stable versions");
+    Versions.Stable("v0.3.0-beta") == null, "stable versions");
 
 AdventureTests.Run();
 await TransferTests.Run();

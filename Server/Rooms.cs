@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
 {

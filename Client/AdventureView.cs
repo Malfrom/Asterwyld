@@ -6,23 +6,28 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Microsoft.Win32;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public partial class MainWindow
 {
-    private const string MapFilter = "Карты RuneHall (*.runehall)|*.runehall";
+    private const string MapExtension = ".asterwyld";
+    private const string LegacyMapExtension = ".runehall";
+    private const string OpenMapFilter = $"Карты Asterwyld (*{MapExtension}, *{LegacyMapExtension})|*{MapExtension};*{LegacyMapExtension}";
+    private const string SaveMapFilter = $"Карты Asterwyld (*{MapExtension})|*{MapExtension}";
 
     private void LoadAdventure()
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Открыть карту", Filter = MapFilter, DefaultExt = ".runehall", CheckFileExists = true
+            Title = "Открыть карту", Filter = OpenMapFilter, DefaultExt = MapExtension, CheckFileExists = true
         };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            if (!Path.GetExtension(dialog.FileName).Equals(".runehall", StringComparison.OrdinalIgnoreCase))
-                throw new RuleError("Выберите файл с расширением .runehall.");
+            var extension = Path.GetExtension(dialog.FileName);
+            if (!extension.Equals(MapExtension, StringComparison.OrdinalIgnoreCase) &&
+                !extension.Equals(LegacyMapExtension, StringComparison.OrdinalIgnoreCase))
+                throw new RuleError($"Выберите файл с расширением {MapExtension} или {LegacyMapExtension}.");
             using var file = File.OpenRead(dialog.FileName);
             long length = file.Length;
             if (length > AdventureMap.MaxBytes)
@@ -44,14 +49,14 @@ public partial class MainWindow
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Сохранить карту", Filter = MapFilter, FileName = "RuneHall-map.runehall",
-            DefaultExt = ".runehall", AddExtension = true, OverwritePrompt = true
+            Title = "Сохранить карту", Filter = SaveMapFilter, FileName = "Asterwyld-map" + MapExtension,
+            DefaultExt = MapExtension, AddExtension = true, OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            if (!Path.GetExtension(dialog.FileName).Equals(".runehall", StringComparison.OrdinalIgnoreCase))
-                throw new RuleError("Укажите расширение .runehall для файла карты.");
+            if (!Path.GetExtension(dialog.FileName).Equals(MapExtension, StringComparison.OrdinalIgnoreCase))
+                throw new RuleError($"Укажите расширение {MapExtension} для файла карты.");
             var bytes = MapTransfer.Encode(map);
             AdventureMap.Parse(bytes);
             File.WriteAllBytes(dialog.FileName, bytes);

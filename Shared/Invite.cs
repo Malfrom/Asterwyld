@@ -6,7 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public sealed record Invite(IPAddress Address, string Code, string Pin)
 {

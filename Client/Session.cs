@@ -8,7 +8,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public partial class MainWindow
 {
@@ -170,7 +170,7 @@ public partial class MainWindow
         Notice.Text = reason ?? "";
     }
 
-    private bool ConfirmClose() => MessageBox.Show(this, "Закрыть комнату для всех игроков?", "RuneHall",
+    private bool ConfirmClose() => MessageBox.Show(this, "Закрыть комнату для всех игроков?", "Asterwyld",
         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private async void ClosingApp(object? sender, CancelEventArgs args)
@@ -235,7 +235,7 @@ public partial class MainWindow
 
     private async void CheckRelease(object sender, RoutedEventArgs args)
     {
-        const string releases = "https://github.com/Malfrom/RuneHall/releases/latest";
+        const string releases = "https://github.com/Malfrom/Asterwyld/releases/latest";
         if (update)
         {
             try { Process.Start(new ProcessStartInfo(releases) { UseShellExecute = true }); }
@@ -248,8 +248,8 @@ public partial class MainWindow
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"RuneHall/{version}");
-            using var response = await http.GetAsync("https://api.github.com/repos/Malfrom/RuneHall/releases/latest");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"Asterwyld/{version}");
+            using var response = await http.GetAsync("https://api.github.com/repos/Malfrom/Asterwyld/releases/latest");
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 VersionLink.Content = $"v{version}   ·   Нет доступных релизов. Повторить";

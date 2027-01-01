@@ -1,5 +1,5 @@
 using System.Windows;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public partial class App : Application { }

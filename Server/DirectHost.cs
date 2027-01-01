@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public sealed class DirectHost : IAsyncDisposable
 {
@@ -17,7 +17,7 @@ public sealed class DirectHost : IAsyncDisposable
     {
         Owner = rooms.Enter(new Entry(name, null, game, Catalog.Protocol, map));
         using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=RuneHall", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest("CN=Asterwyld", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var ephemeral = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(2));
         certificate = X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), null);
         Pin = Invite.Fingerprint(certificate);

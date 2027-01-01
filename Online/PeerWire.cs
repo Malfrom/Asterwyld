@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 // The EOS socket supplies the authenticated peer identity. LAN bearer tokens never leave the host.
 internal record PeerRequest(int Id, int Protocol, string? Name, Command? Command);
@@ -31,7 +31,7 @@ internal sealed class PeerHost
     {
         try
         {
-            if (req.Protocol != Catalog.Protocol) throw new RuleError("Обновите RuneHall до версии ведущего.");
+            if (req.Protocol != Catalog.Protocol) throw new RuleError("Обновите Asterwyld до версии ведущего.");
             if (req.Command == null)
             {
                 if (players.ContainsKey(peer)) throw new RuleError("Вы уже подключены к комнате.");

@@ -2,7 +2,7 @@ using Epic.OnlineServices;
 using Epic.OnlineServices.Connect;
 using Epic.OnlineServices.Platform;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 // One instance per process. Login, Tick and Dispose run on the WPF dispatcher.
 public sealed class EosRuntime : IDisposable
@@ -17,20 +17,20 @@ public sealed class EosRuntime : IDisposable
     private bool disposed;
 
     public PlatformInterface Platform { get; }
-    public ProductUserId Local => local ?? throw new RuleError("Сначала войдите в сеть RuneHall.");
+    public ProductUserId Local => local ?? throw new RuleError("Сначала войдите в сеть Asterwyld.");
 
     public EosRuntime(EosConfig config)
     {
         var init = new InitializeOptions
         {
-            ProductName = "RuneHall",
+            ProductName = "Asterwyld",
             ProductVersion = typeof(EosRuntime).Assembly.GetName().Version!.ToString(3)
         };
         Result result;
         try { result = PlatformInterface.Initialize(ref init); }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
-            throw new RuleError("Не удалось загрузить библиотеку EOS для Windows x64. Скачайте RuneHall заново.");
+            throw new RuleError("Не удалось загрузить библиотеку EOS для Windows x64. Скачайте Asterwyld заново.");
         }
         if (result != Result.Success) throw new RuleError($"Не удалось запустить EOS ({result}).");
 

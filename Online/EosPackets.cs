@@ -2,7 +2,7 @@ using Epic.OnlineServices;
 using Epic.OnlineServices.P2P;
 using Epic.OnlineServices.Platform;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public sealed class EosPackets : IDisposable
 {

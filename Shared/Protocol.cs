@@ -1,4 +1,4 @@
-namespace RuneHall;
+namespace Asterwyld;
 
 public class RuleError(string message, int status = 400) : Exception(message)
 {

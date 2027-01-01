@@ -13,10 +13,10 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("RuneHall Launcher")]
+[assembly: AssemblyTitle("Asterwyld Launcher")]
 [assembly: AssemblyCompany("Malfrom")]
-[assembly: AssemblyProduct("RuneHall")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyProduct("Asterwyld")]
+[assembly: AssemblyVersion("0.3.0.0")]
 
 internal sealed class ReleaseInfo
 {
@@ -35,12 +35,12 @@ internal sealed class ReleaseInfo
 
 internal static class Updater
 {
-    private const string Api = "https://api.github.com/repos/Malfrom/RuneHall/releases/latest";
-    private const string Assets = "https://github.com/Malfrom/RuneHall/releases/download/";
+    private const string Api = "https://api.github.com/repos/Malfrom/Asterwyld/releases/latest";
+    private const string Assets = "https://github.com/Malfrom/Asterwyld/releases/download/";
     private static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
-    private static readonly string BaseGame = Path.Combine(Root, "Game", "RuneHall.exe");
+    private static readonly string BaseGame = Path.Combine(Root, "Game", "Asterwyld.exe");
     private static readonly string Updates = Path.Combine(Root, "Update");
-    private static readonly string Updated = Path.Combine(Updates, "RuneHall.exe");
+    private static readonly string Updated = Path.Combine(Updates, "Asterwyld.exe");
     private static readonly string Manifest = Path.Combine(Updates, "sha256.txt");
     private static readonly HttpClient Http = CreateClient();
 
@@ -48,7 +48,7 @@ internal static class Updater
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RuneHallLauncher/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.3.0");
         client.Timeout = TimeSpan.FromMinutes(5);
         client.MaxResponseContentBufferSize = 1024 * 1024;
         return client;
@@ -117,7 +117,7 @@ internal static class Updater
         progress("Проверяем файлы игры…", -1);
         string current = await Task.Run(() => Local(), token);
         if (offline) return current;
-        string part = Path.Combine(Updates, "RuneHall.part");
+        string part = Path.Combine(Updates, "Asterwyld.part");
         string info = Manifest + ".part";
         try
         {
@@ -137,8 +137,8 @@ internal static class Updater
                 !Regex.IsMatch(release.tag_name ?? "", @"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
                 throw new InvalidDataException();
             var version = Version.Parse(release.tag_name.Substring(1));
-            var asset = release.assets.Single(a => a.name == "RuneHall.exe");
-            if (asset.browser_download_url != Assets + release.tag_name + "/RuneHall.exe" ||
+            var asset = release.assets.Single(a => a.name == "Asterwyld.exe");
+            if (asset.browser_download_url != Assets + release.tag_name + "/Asterwyld.exe" ||
                 !Regex.IsMatch(asset.digest ?? "", @"\Asha256:[0-9a-f]{64}\z") ||
                 asset.size <= 0 || asset.size > 536870912) throw new InvalidDataException();
             var expected = asset.digest.Substring(7);
@@ -147,7 +147,7 @@ internal static class Updater
                 return current;
 
             Directory.CreateDirectory(Updates);
-            progress("Загружаем RuneHall " + version, 0);
+            progress("Загружаем Asterwyld " + version, 0);
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 timeout.CancelAfter(TimeSpan.FromMinutes(8));
@@ -164,7 +164,7 @@ internal static class Updater
                         if (output.Length + n > asset.size) throw new InvalidDataException();
                         await output.WriteAsync(bytes, 0, n, timeout.Token);
                         int percent = (int)(100 * output.Length / asset.size);
-                        if (last != percent) progress("Загружаем RuneHall " + version + "   " + percent + "%", last = percent);
+                        if (last != percent) progress("Загружаем Asterwyld " + version + "   " + percent + "%", last = percent);
                     }
                     if (output.Length != asset.size) throw new InvalidDataException();
                 }
@@ -199,7 +199,7 @@ internal sealed class Launcher : Form
 
     private Launcher()
     {
-        Text = "RuneHall";
+        Text = "Asterwyld";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         StartPosition = FormStartPosition.CenterScreen;
@@ -207,7 +207,7 @@ internal sealed class Launcher : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(480, 190);
         BackColor = Color.FromArgb(8, 24, 42);
-        Controls.Add(new Label { Text = "RuneHall", Location = new Point(28, 22), AutoSize = true,
+        Controls.Add(new Label { Text = "Asterwyld", Location = new Point(28, 22), AutoSize = true,
             Font = new Font("Georgia", 28), ForeColor = Color.FromArgb(242,211,155) });
         status = new Label { Location = new Point(32, 90), Size = new Size(420, 50),
             Font = new Font("Segoe UI", 11), ForeColor = Color.WhiteSmoke };
@@ -236,8 +236,8 @@ internal sealed class Launcher : Form
         catch (Exception)
         {
             if (!cancel.IsCancellationRequested)
-                MessageBox.Show(this, "Не удалось запустить проверенную копию RuneHall. Проверьте подключение и свободное место или повторите установку.",
-                    "RuneHall", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "Не удалось запустить проверенную копию Asterwyld. Проверьте подключение и свободное место или повторите установку.",
+                    "Asterwyld", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { if (!IsDisposed) Close(); }
     }
@@ -246,7 +246,7 @@ internal sealed class Launcher : Form
     public static int Main(string[] args)
     {
         bool acquired;
-        using (var guard = new Mutex(true, @"Local\RuneHall.Updater", out acquired))
+        using (var guard = new Mutex(true, @"Local\Asterwyld.Updater", out acquired))
         {
             if (!acquired) return 2;
             if (args.Length == 1 && (args[0] == "--check-only" || args[0] == "--offline-check"))

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public interface IOnlineRoom : IAsyncDisposable
 {
@@ -12,10 +12,10 @@ public interface IOnlineRoom : IAsyncDisposable
 
 public sealed record EosConfig(string ProductId, string SandboxId, string DeploymentId, string ClientId, string ClientSecret)
 {
-    public override string ToString() => "RuneHall EOS";
+    public override string ToString() => "Asterwyld EOS";
     public static EosConfig? Read()
     {
-        using var resource = typeof(EosConfig).Assembly.GetManifestResourceStream("RuneHall.eos.json");
+        using var resource = typeof(EosConfig).Assembly.GetManifestResourceStream("Asterwyld.eos.json");
         if (resource == null) return null;
         var cfg = JsonSerializer.Deserialize<EosConfig>(resource);
         if (cfg == null || new[] { cfg.ProductId, cfg.SandboxId, cfg.DeploymentId, cfg.ClientId, cfg.ClientSecret }

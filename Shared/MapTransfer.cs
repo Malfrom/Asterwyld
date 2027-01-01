@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace RuneHall;
+namespace Asterwyld;
 
 public record MapOffer(string Title, int Bytes, string Digest);
 

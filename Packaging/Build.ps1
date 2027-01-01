@@ -7,18 +7,26 @@ try {
         throw 'Для сборки EOS нужен локальный файл конфигурации.'
     }
     $mode = $WithEOS.IsPresent.ToString().ToLowerInvariant()
-    dotnet publish Client -c Release -r win-x64 --self-contained true "-p:EnableEOS=$mode" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
+    dotnet publish Client -m:1 -c Release -r win-x64 --self-contained true "-p:EnableEOS=$mode" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
     if ($LASTEXITCODE -ne 0) { throw 'Ошибка публикации клиента' }
     $fx = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
     $compiler=Join-Path (Split-Path (Get-Command dotnet.exe).Source) "sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $refs=@('mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions','System.Net.Http') | ForEach-Object { "/reference:$fx/$_.dll" }
-    $digest=(Get-FileHash -LiteralPath 'dist/RuneHall.exe').Hash
+    $digest=(Get-FileHash -LiteralPath 'dist/Asterwyld.exe').Hash
     Set-Content -LiteralPath dist/Bundle.g.cs -Value ('internal static class Bundle { internal const string Digest = "'+$digest+'"; }') -Encoding ascii
-    dotnet $compiler /nologo /target:winexe /platform:x64 /deterministic /nostdlib /langversion:latest /codepage:65001 /optimize+ /win32icon:Packaging/RuneHall.ico /out:dist/RuneHallLauncher.exe @refs Packaging/Launcher.cs dist/Bundle.g.cs
+    dotnet $compiler /nologo /target:winexe /platform:x64 /deterministic /nostdlib /langversion:latest /codepage:65001 /optimize+ /win32icon:Packaging/Asterwyld.ico /out:dist/AsterwyldLauncher.exe @refs Packaging/Launcher.cs dist/Bundle.g.cs
     if ($LASTEXITCODE -ne 0) {throw 'Ошибка сборки лаунчера'}
-    Get-Item dist/RuneHallLauncher.exe | Select-Object Name,Length
-    & $MakeNsis /V3 /INPUTCHARSET UTF8 Packaging/Setup.nsi
+    Get-Item dist/AsterwyldLauncher.exe | Select-Object Name,Length
+    $nsisOptions = @('/V3','/INPUTCHARSET','UTF8')
+    if ($WithEOS) {
+        $sdk = if ($env:EosSdkRoot) { $env:EosSdkRoot } else { 'vendor/eos/SDK' }
+        $notice = Join-Path (Split-Path (Resolve-Path $sdk).Path) 'ThirdPartyNotices/ThirdPartySoftwareNotice.txt'
+        if (!(Test-Path -LiteralPath $notice)) { throw 'Скопируйте ThirdPartyNotices из архива EOS рядом с каталогом SDK.' }
+        Copy-Item -LiteralPath $notice -Destination 'dist/EOS-ThirdPartyNotices.txt'
+        $nsisOptions += '/DWITH_EOS'
+    }
+    & $MakeNsis @nsisOptions Packaging/Setup.nsi
     if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки NSIS' }
-    Get-FileHash dist/RuneHallSetup.exe,dist/RuneHall.exe
+    Get-FileHash dist/AsterwyldSetup.exe,dist/Asterwyld.exe
 }
 finally { Pop-Location }
