@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Asterwyld;
 
-public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
+public sealed class Rooms(TimeProvider clock, Random? deckRandom = null, bool allowBastion = false)
 {
     private readonly Dictionary<string, Room> rooms = new();
     private readonly Dictionary<string, (Room Room, Player Player)> sessions = new();
@@ -22,12 +22,12 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             if (entry.Code is null)
             {
                 if (rooms.Count >= 1000) throw new RuleError("Сервер заполнен.");
-                if (Catalog.Find(entry.Game) is null) throw new RuleError("Выберите игру из списка.");
-                var map = PrepareMap(entry.Game, entry.Map);
+                var game = SelectGame(entry.Game, allowBastion, 1);
+                var map = PrepareMap(game.Id, entry.Map);
                 string code;
                 do code = RandomNumberGenerator.GetString(Alphabet, 8);
                 while (rooms.ContainsKey(code));
-                rooms[code] = room = new Room(code, entry.Game, deckRandom ?? Random.Shared, map);
+                rooms[code] = room = new Room(code, game, deckRandom ?? Random.Shared, map, allowBastion);
             }
             else
             {
@@ -36,7 +36,7 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
                     throw new RuleError("Комната не найдена. Проверьте код и адрес сервера.");
                 room = found;
                 if (room.Phase != "lobby") throw new RuleError("Игра уже началась. Дождитесь возврата в лобби.");
-                if (room.Players.Count >= Catalog.Limit) throw new RuleError("В комнате нет свободных мест.");
+                if (room.Players.Count >= room.Selected.Maximum) throw new RuleError("В комнате нет свободных мест.");
                 if (room.Players.Any(p => name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))
                     throw new RuleError("Это имя уже занято в комнате.");
             }
@@ -46,6 +46,16 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             room.Revision++;
             return new Welcome(player.Token, player.Id, room.Snapshot());
         }
+    }
+
+    private static Game SelectGame(string? id, bool allowBastion, int playerCount)
+    {
+        var game = Catalog.Find(id) ?? throw new RuleError("Выберите игру из списка.");
+        if (game.Id == "bastion" && !allowBastion)
+            throw new RuleError("Бастион Зорепада доступен в одиночной игре и в комнатах Epic Online Services.");
+        if (playerCount > game.Maximum)
+            throw new RuleError($"В игре «{game.Title}» могут участвовать до {game.Maximum} игроков.");
+        return game;
     }
 
     private static AdventureMap? PrepareMap(string game, AdventureMap? map)
@@ -125,17 +135,18 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         public Guid Id { get; } = Guid.NewGuid();
         public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         public string Name { get; } = name;
+        public string Hero { get; set; } = "knight";
         public bool Ready { get; set; }
         public DateTimeOffset Seen { get; set; } = seen;
     }
 
-    private sealed class Room(string code, string game, Random random, AdventureMap? initialMap)
+    private sealed class Room(string code, Game game, Random random, AdventureMap? initialMap, bool allowBastion)
     {
         public string Code { get; } = code;
         public List<Player> Players { get; } = [];
         public int Revision;
         public string Phase = "lobby";
-        private string selected = game;
+        public Game Selected { get; private set; } = game;
         private AdventureMap? map = initialMap;
         private int position = initialMap?.StartIndex() ?? 0;
         private readonly SortedSet<int> cleared = [];
@@ -146,8 +157,8 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
         private int first = -1, second = -1;
         private DateTimeOffset revealUntil;
 
-        public Board Snapshot() => new(Code, Revision, selected,
-            Players.Select(p => new Member(p.Id, p.Name, p.Ready)).ToArray(),
+        public Board Snapshot() => new(Code, Revision, Selected.Id,
+            Players.Select(p => new Member(p.Id, p.Name, p.Ready, p.Hero)).ToArray(),
             Phase, turn, [..visible], remaining, message,
             map == null ? null : map with { Rows = [.. map.Rows] }, position, cleared.Count, string.Join(",", cleared));
 
@@ -174,28 +185,44 @@ public sealed class Rooms(TimeProvider clock, Random? deckRandom = null)
             bool host = Players[0] == player;
             switch (command.Action)
             {
-                case "choose" when host && Phase == "lobby" && Catalog.Find(command.Game) != null:
-                    map = PrepareMap(command.Game!, command.Map);
-                    selected = command.Game!;
+                case "choose" when host && Phase == "lobby":
+                    var next = SelectGame(command.Game, allowBastion, Players.Count);
+                    map = PrepareMap(next.Id, command.Map);
+                    Selected = next;
                     Reset("Игра выбрана. Подтвердите готовность.");
+                    break;
+                case "hero" when Phase == "lobby" && Selected.Id == "bastion":
+                    var hero = command.Value switch
+                    {
+                        0 => "knight",
+                        1 => "ranger",
+                        2 => "mage",
+                        _ => throw new RuleError("Выберите героя из списка.")
+                    };
+                    if (player.Hero != hero)
+                    {
+                        player.Hero = hero;
+                        player.Ready = false;
+                    }
                     break;
                 case "ready" when !host && Phase == "lobby":
                     player.Ready = !player.Ready;
                     break;
                 case "start" when host && Phase == "lobby":
-                    if (Players.Count < Catalog.Find(selected)!.Minimum) throw new RuleError("Пригласите ещё одного игрока.");
+                    if (Players.Count < Selected.Minimum) throw new RuleError("Пригласите ещё одного игрока.");
                     if (Players.Skip(1).Any(p => !p.Ready)) throw new RuleError("Дождитесь готовности всех участников.");
                     Reset("");
                     Phase = "play";
-                    remaining = map?.Moves ?? (selected == "stones" ? 21 : 15);
-                    if (selected == "pairs") random.Shuffle(deck);
+                    if (Selected.Id == "bastion") break;
+                    remaining = map?.Moves ?? (Selected.Id == "stones" ? 21 : 15);
+                    if (Selected.Id == "pairs") random.Shuffle(deck);
                     break;
                 case "back" when host && Phase != "lobby":
                     Reset("");
                     break;
-                case "move" when Phase == "play" && Players[turn] == player:
+                case "move" when Phase == "play" && Selected.Id != "bastion" && Players[turn] == player:
                     if (map != null) Walk(map, command.Value);
-                    else if (selected == "stones") Take(command.Value, player);
+                    else if (Selected.Id == "stones") Take(command.Value, player);
                     else Flip(command.Value, player.Seen);
                     break;
                 default: throw new RuleError("Сейчас это действие недоступно.");

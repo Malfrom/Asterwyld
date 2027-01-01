@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>0.4.2</Version>
+    <Version>0.5.2</Version>
     <EnableEOS Condition="'$(EnableEOS)' == '' and ('$(EosSdkRoot)' != '' or Exists('$(MSBuildThisFileDirectory)vendor/eos/SDK/Source/Generated/Bindings.cs'))">true</EnableEOS>
     <DefineConstants Condition="'$(EnableEOS)' == 'true'">$(DefineConstants);WITH_EOS</DefineConstants>
     <Deterministic>true</Deterministic>

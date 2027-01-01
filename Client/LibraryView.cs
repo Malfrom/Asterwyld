@@ -94,13 +94,12 @@ public partial class MainWindow
         Begin("Мои карты");
         Add(Text("Выберите версию карты. Новые версии показаны первыми.",16,Dim), 10);
         var items = new StackPanel();
+        foreach (var release in Bastion.History) items.Children.Add(BastionEntry(release.Version));
         try
         {
             ImportInstalledMaps();
             var entries = library.List();
             foreach (var entry in entries) items.Children.Add(EntryRow(entry));
-            if (entries.Count == 0)
-                items.Children.Add(Text("В библиотеке пока нет карт.", 19, Frost));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         { Notice.Text = "Не удалось открыть библиотеку. Проверьте права на папку карт."; }

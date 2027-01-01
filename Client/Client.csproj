@@ -7,12 +7,27 @@
     <AssemblyName>Asterwyld</AssemblyName>
     <ApplicationIcon>../Packaging/Asterwyld.ico</ApplicationIcon>
     <RootNamespace>Asterwyld</RootNamespace>
+    <BastionPackage>$(MSBuildProjectDirectory)/../Maps/StarfallBastion/0.2.0/map.zip</BastionPackage>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Online/Online.csproj" />
+    <InternalsVisibleTo Include="BattleCheck" />
     <Resource Include="Hall.png" />
     <EmbeddedResource Include="Audio/*.wav"/>
     <EmbeddedResource Include="NAudio-LICENSE.txt"/>
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" GeneratePathProperty="true" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/LICENSE.txt" LogicalName="WebView2/LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/NOTICE.txt" LogicalName="WebView2/NOTICE.txt" />
+    <EmbeddedResource Include="../Realtime/web/*" WithCulture="false" LogicalName="Battle/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../Maps/StarfallBastion/versions.json" LogicalName="Battle/versions.json" />
+    <EmbeddedResource Include="../Maps/StarfallBastion/**/map.zip" WithCulture="false" LogicalName="Battle/Maps/%(RecursiveDir)map.zip" />
   </ItemGroup>
+  <Target Name="VerifyBastion" BeforeTargets="PrepareForBuild">
+    <GetFileHash Files="$(BastionPackage)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="MapHash"/>
+    </GetFileHash>
+    <Error Condition="'$(MapHash)'!='C692A6358E8FE58639E3E2EAE401C2118C1302854476D95B5771F55DA0F5CB2C'"
+           Text="Пакет Бастиона повреждён. Удалите $(BastionPackage) и повторите сборку."/>
+  </Target>
 </Project>

@@ -26,7 +26,7 @@
             </LinearGradientBrush>
         </Rectangle.Fill>
     </Rectangle>
-    <Grid Margin="34,20">
+    <Grid x:Name="Shell" Margin="34,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="42"/>
             <RowDefinition/>
@@ -92,5 +92,6 @@
             </StackPanel>
         </Border>
     </Grid>
+    <Grid x:Name="BattleLayer" Visibility="Collapsed" Background="#030912"/>
  </Grid>
 </Window>

@@ -113,7 +113,7 @@ public partial class MainWindow
                 row.Children.Add(arrow);
                 var details = new StackPanel();
                 details.Children.Add(Text(map.Title,20,Gold,true));
-                details.Children.Add(Text(map.Id + (map.CanDownload ? "   ·   Можно скачать" : "   ·   Только история версий"),
+                details.Children.Add(Text(map.Id + (map.CanDownload ? "   ·   Можно скачать" : map.Id == "StarfallBastion" ? "   ·   Встроенная карта" : "   ·   Только история версий"),
                     15, map.CanDownload ? Frost : Dim));
                 row.Children.Add(details);
                 var button = ButtonFor(row, () => OpenVersions(map));
@@ -144,6 +144,10 @@ public partial class MainWindow
                 if (map.CanDownload)
                     list.Children.Add(ButtonFor($"Скачать v{release.Version}    ·    {release.Bytes} байт    ↓",
                         () => Download(commit, map, release)));
+                else if (map.Id == "StarfallBastion" && Bastion.History.Any(local =>
+                    local.Version == release.Version && local.Bytes == release.Bytes &&
+                    local.Sha256.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase)))
+                    list.Children.Add(BastionEntry(release.Version));
                 else
                     list.Children.Add(Text($"v{release.Version}    ·    Нужна сборка с поддержкой этой карты в реальном времени.",16,Dim));
             }

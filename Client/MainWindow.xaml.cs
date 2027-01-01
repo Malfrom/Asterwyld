@@ -99,8 +99,8 @@ public partial class MainWindow : Window
         Begin();
         Add(Text("Имя игрока", 16, Dim));
         Add(name, 6);
-        Add(Text("Выберите игру", 16, Dim), 22);
-        foreach (var game in Catalog.Games.Where(g => g.Id != "adventure"))
+        Add(Text("Выберите игру", 16, Dim), 18);
+        foreach (var game in Catalog.Games.Where(g => g.Id is "pairs" or "stones"))
         {
             bool active = chosen == game;
             var row = new DockPanel();
@@ -164,16 +164,18 @@ public partial class MainWindow : Window
         field.Focus();
     }
 
-    private async Task Enter(string? invitation, bool internet = false)
+    private async Task Enter(string? invitation, bool internet = false, string? selectedGame = null)
     {
         if (entering || state != null || closing) return;
+        if (internet || invitation != null) Bastion.Select(Bastion.NetworkVersion);
         entering = true;
         Body.IsEnabled = false;
         Notice.Text = invitation == null ? "Открываем комнату…" : "Подключаемся…";
         try
         {
             Welcome welcome;
-            var map = chosen.Id == "adventure" ? customMap : null;
+            var gameId = selectedGame ?? chosen.Id;
+            var map = gameId == "adventure" ? customMap : null;
             transfer = new MapTransfer();
             if (internet || (invitation != null && !invitation.Trim().StartsWith("RH1/", StringComparison.Ordinal)))
             {
@@ -188,7 +190,8 @@ public partial class MainWindow : Window
                 await runtime.Login(name.Text).WaitAsync(TimeSpan.FromSeconds(35));
                 Notice.Text = "Открываем комнату EOS…";
                 online = new OnlineRoom(runtime);
-                welcome = await online.Open(name.Text.Trim(), chosen.Id, map, invitation);
+                welcome = await online.Open(name.Text.Trim(), gameId, map, invitation);
+                online.BattleReceived += ReceiveBattle;
 #else
                 throw new RuleError("Сборка поддерживает только прямые подключения.");
 #endif
@@ -285,6 +288,12 @@ public partial class MainWindow : Window
         if (state is not { } s || editing) return;
         audio?.Scene(s);
         var game = Catalog.Find(s.Game)!;
+        if (s.Game == "bastion" && s.Phase == "play" && online != null)
+        {
+            OpenBattle(s.Members, me, false);
+            return;
+        }
+        CloseBattle();
         if (s.Phase == "lobby")
         {
             Begin(online == null ? "Локальная комната" : "Код  " + s.Code);
@@ -299,23 +308,33 @@ public partial class MainWindow : Window
                 Add(row, 4);
                 if (online == null) Add(Text(IPAddress.IsLoopback(address) ? "Только этот ПК. Для друзей выберите «Адрес»." :
                     $"В приглашении виден IP  {address}", 15, Dim), 5);
-                var games = Catalog.Games.Where(g => g.Id != "adventure" || customMap != null).ToArray();
+                var games = Catalog.Games.Where(g => g.Maximum >= s.Members.Length &&
+                    (g.Id != "adventure" || customMap != null) &&
+                    (g.Id != "bastion" || online != null)).ToArray();
                 var other = games[(Array.IndexOf(games, game) + 1) % games.Length];
-                Add(ButtonFor(Text((s.Map == null ? game.Title : MapLabel(s.Map)) + "    ⇄    Сменить", 17),
+                var roomTitle = s.Game == "bastion" ? $"{game.Title}  ·  v{Bastion.NetworkVersion}" :
+                    s.Map == null ? game.Title : MapLabel(s.Map);
+                Add(ButtonFor(Text(roomTitle + "    ⇄    Сменить", 17),
                     () => Act("choose", game: other.Id)), 9);
             }
             else if (s.Map is { } level)
                 Add(ButtonFor(Text(MapLabel(level) + "   ·   Сохранить в мои карты", 17), () => KeepMap(level)), 9);
-            else Add(Text(game.Title, 24, Frost, true), 14);
-            Add(Text(game.Rules, 16, Dim), 8);
-            Add(Text($"Игроки  {s.Members.Length} / {Catalog.Limit}", 16, Gold), 13);
+            else Add(Text(s.Game == "bastion" ? $"{game.Title}  ·  v{Bastion.NetworkVersion}" : game.Title, 24, Frost, true), 14);
+            if (s.Game == "bastion")
+            {
+                var pick = s.Members.Single(p => p.Id == me).Hero;
+                HeroPicker(pick, i => Act("hero", i));
+            }
+            else Add(Text(game.Rules, 16, Dim), 8);
+            Add(Text($"Игроки  {s.Members.Length} / {game.Maximum}", 16, Gold), 13);
             foreach (var p in s.Members)
             {
                 var row = new DockPanel();
                 var tag = Text(p == s.Members[0] ? "Ведущий" : p.Ready ? "Готов" : "Ожидание", 16, p.Ready ? Frost : Dim);
                 DockPanel.SetDock(tag, Dock.Right);
                 row.Children.Add(tag);
-                row.Children.Add(Text(p.Name + (p.Id == me ? "  (вы)" : ""), 17));
+                var hero = s.Game == "bastion" ? "  ·  " + Bastion.Name(p.Hero) : "";
+                row.Children.Add(Text(p.Name + (p.Id == me ? "  (вы)" : "") + hero, 17));
                 Add(row, 3);
             }
             if (Hosting)

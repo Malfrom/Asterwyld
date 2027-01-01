@@ -127,6 +127,8 @@ public partial class MainWindow
 
     private async Task Disconnect()
     {
+        CloseBattle();
+        if (online != null) online.BattleReceived -= ReceiveBattle;
         timer.Stop();
         generation++;
         var network = online;
@@ -178,6 +180,7 @@ public partial class MainWindow
         if (closing) return;
         if (Hosting && state?.Members.Length > 1 && !ConfirmClose()) { args.Cancel = true; return; }
         closing = true;
+        CloseBattle();
         if (state == null) return;
         args.Cancel = true;
         IsEnabled = false;
@@ -209,6 +212,19 @@ public partial class MainWindow
 
     private void KeyPressed(object sender, KeyEventArgs e)
     {
+        if (battle != null)
+        {
+            if (e.Key is Key.Escape or Key.F11)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                {
+                    if (e.Key == Key.F11) ToggleScreen();
+                    else battle.MenuKey();
+                }
+            }
+            return;
+        }
         if (e.Key == Key.Escape && SoundPanel.IsVisible)
         {
             SoundPanel.Visibility = Visibility.Collapsed;

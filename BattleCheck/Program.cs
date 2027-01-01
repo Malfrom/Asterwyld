@@ -1,0 +1,92 @@
+#if WITH_EOS
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Threading;
+using Asterwyld;
+
+// Two distinct EOS Device IDs are required. No test hooks in the game or on the public network.
+internal static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (args is not ["host" or "guest", _]) return 2;
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += async (_,_) =>
+        {
+            try
+            {
+                await Run(args).WaitAsync(TimeSpan.FromSeconds(110));
+                Console.WriteLine("PASS " + args[0]);
+                app.Shutdown(0);
+            }
+            catch (Exception ex) { Console.WriteLine(ex); app.Shutdown(1); }
+        };
+        return app.Run();
+    }
+
+    private static async Task Run(string[] args)
+    {
+        using var sdk = new EosRuntime(EosConfig.Read() ?? throw new InvalidOperationException("EOS configuration required"));
+        OnlineRoom? active = null;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        timer.Tick += (_,_) => { sdk.Tick(); active?.Pump(); };
+        timer.Start();
+        try
+        {
+            await sdk.Login(args[0]);
+            await using var room = active = new OnlineRoom(sdk);
+            if (args[0] == "host") await Host(room, args[1]);
+            else await Probe.Guest(room, args[1]);
+        }
+        finally { timer.Stop(); }
+    }
+
+    private static async Task Host(OnlineRoom room, string file)
+    {
+        var open = await room.Open("North", "bastion", null, null);
+        var board = (await room.Send(new("hero", open.Board.Revision, 1)))!;
+        if (board.Code.Length != 8) throw new InvalidDataException();
+        File.WriteAllText(file, board.Code);
+        Console.WriteLine("Room created, waiting for guest");
+        do
+        {
+            await Task.Delay(250);
+            board = (await room.Send(new("poll",0)))!;
+        } while (board.Members.Length != 2 || !board.Members[1].Ready);
+        board = (await room.Send(new("start",board.Revision)))!;
+        if (board.Phase != "play" || board.Members[1].Hero != "mage") throw new InvalidDataException();
+        Console.WriteLine("Two heroes, room started");
+        var view = new BattleView();
+        var window = new Window { Width = 960, Height = 540, Content = view, ShowActivated = false,
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, Opacity = 0 };
+        window.Show();
+        try
+        {
+            int snapshots = 0, inputs = 0;
+            room.BattleReceived += view.Deliver;
+            room.BattleReceived += (_,_) => inputs++;
+            view.Outbound += msg => { snapshots++; room.SendBattle(msg); };
+            await view.Start(board.Members,open.Id,false,0,0).WaitAsync(TimeSpan.FromSeconds(25));
+            Console.WriteLine("WebView2 ready");
+            while (board.Phase == "play")
+            {
+                await Task.Delay(400);
+                board = (await room.Send(new("poll",0)))!;
+            }
+            Console.WriteLine($"Sent {snapshots} snapshots, received {inputs} guest messages");
+            if (snapshots < 10 || inputs < 3 || board.Phase != "lobby" || board.Members.Length != 1)
+                throw new InvalidDataException("Game ended before the guest completed its actions");
+        }
+        finally
+        {
+            room.BattleReceived -= view.Deliver;
+            view.ShutdownBattle();
+            window.Close();
+        }
+    }
+}
+#else
+throw new InvalidOperationException("Build with EOS enabled.");
+#endif

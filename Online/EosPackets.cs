@@ -7,6 +7,7 @@ namespace Asterwyld;
 public sealed class EosPackets : IDisposable
 {
     private const byte Channel = 0;
+    private const byte BattleChannel = 1;
     private const int MaxPayload = 1100;
     private const int PacketsPerPump = 32;
     private const int LobbyGraceMs = 15_000;
@@ -17,6 +18,7 @@ public sealed class EosPackets : IDisposable
     private readonly Func<ProductUserId, bool> allowed;
     private readonly SocketId socket;
     private readonly Dictionary<ProductUserId, long> pending = new();
+    private readonly HashSet<ProductUserId> checkedPeers = new();
     private readonly byte[] buffer = new byte[P2PInterface.MAX_PACKET_SIZE];
     private SocketId receivedSocket;
     private ReceivePacketOptions receive;
@@ -25,6 +27,7 @@ public sealed class EosPackets : IDisposable
     private bool disposed;
 
     public event Action<ProductUserId, byte[]>? Received;
+    internal event Action<ProductUserId, byte[]>? BattlePacket;
 
     public EosPackets(PlatformInterface platform, ProductUserId local, string roomCode,
         Func<ProductUserId, bool> allowed)
@@ -95,7 +98,16 @@ public sealed class EosPackets : IDisposable
         online = connected;
         ProcessRequests();
 
-        for (int i = 0; i < PacketsPerPump && !disposed; ++i)
+        // Keep room commands responsive even while a large snapshot is in flight.
+        checkedPeers.Clear();
+        Drain(Channel, PacketsPerPump, Received);
+        Drain(BattleChannel, 64, BattlePacket);
+    }
+
+    private void Drain(byte requested, int limit, Action<ProductUserId, byte[]>? deliver)
+    {
+        receive.RequestedChannel = requested;
+        for (int i = 0; i < limit && !disposed; ++i)
         {
             // ReceivePacket mutates a supplied peer handle. Never reuse a handle given to Received.
             ProductUserId peer = null!;
@@ -103,25 +115,46 @@ public sealed class EosPackets : IDisposable
                 out byte channel, new ArraySegment<byte>(buffer), out uint size);
             if (result == Result.NotFound) break;
             if (result != Result.Success) throw new RuleError($"Ошибка приёма данных EOS ({result}).");
-            if (channel != Channel || receivedSocket.SocketName != socket.SocketName ||
-                size is 0 or > MaxPayload || peer == null || peer == local || !allowed(peer)) continue;
-            Received?.Invoke(peer, buffer.AsSpan(0, (int)size).ToArray());
+            if (channel != requested || receivedSocket.SocketName != socket.SocketName ||
+                size is 0 or > MaxPayload || peer == null || peer == local) continue;
+            if (!checkedPeers.Contains(peer))
+            {
+                if (!allowed(peer)) continue;
+                checkedPeers.Add(peer);
+            }
+            deliver?.Invoke(peer, buffer.AsSpan(0, (int)size).ToArray());
         }
     }
 
     public void Send(ProductUserId target, byte[] payload)
     {
+        CheckTarget(target);
+        SendPacket(target, payload, Channel);
+    }
+
+    internal void SendBattle(ProductUserId target, byte[][] frames)
+    {
+        CheckTarget(target);
+        foreach (var frame in frames) SendPacket(target, frame, BattleChannel);
+    }
+
+    private void CheckTarget(ProductUserId target)
+    {
         if (disposed) throw new RuleError("Соединение EOS закрыто.");
         if (target == null || target == local || !allowed(target))
             throw new RuleError("Игрок недоступен в этой комнате.");
+    }
+
+    private void SendPacket(ProductUserId target, byte[] payload, byte channel)
+    {
         if (payload is not { Length: > 0 and <= MaxPayload })
             throw new RuleError($"Размер пакета должен быть от 1 до {MaxPayload} байт.");
 
         var options = new SendPacketOptions
         {
-            LocalUserId = local, RemoteUserId = target, SocketId = socket, Channel = Channel,
+            LocalUserId = local, RemoteUserId = target, SocketId = socket, Channel = channel,
             Data = new ArraySegment<byte>(payload), Reliability = PacketReliability.ReliableOrdered,
-            AllowDelayedDelivery = true, DisableAutoAcceptConnection = false
+            AllowDelayedDelivery = channel == Channel, DisableAutoAcceptConnection = false
         };
         var result = p2p.SendPacket(ref options);
         if (result != Result.Success) throw new RuleError($"Не удалось отправить пакет EOS ({result}).");
@@ -133,6 +166,8 @@ public sealed class EosPackets : IDisposable
         if (disposed) return;
         disposed = true;
         Received = null;
+        BattlePacket = null;
+        checkedPeers.Clear();
         pending.Clear();
         if (notification != Common.INVALID_NOTIFICATIONID)
             p2p.RemoveNotifyPeerConnectionRequest(notification);
