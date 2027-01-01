@@ -22,7 +22,9 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private Button PreviewButton(AdventureMap map)
+    private Button PreviewButton(AdventureMap map) => PreviewButton(() => ShowPreview(map));
+
+    private Button PreviewButton(Action show)
     {
         var button = new Button { Padding = new Thickness(12,4,12,4), MinHeight = 32, Width = 166,
             FontSize = 15, Foreground = Frost };
@@ -33,7 +35,7 @@ public partial class MainWindow
         void Refresh()
         {
             button.Content = previewExpanded ? "Свернуть превью" : "Показать превью";
-            if (previewExpanded) ShowPreview(map);
+            if (previewExpanded) show();
             else PreviewCard.Visibility = Visibility.Collapsed;
         }
 
@@ -56,15 +58,22 @@ public partial class MainWindow
         ('S',"Старт"), ('E',"Выход"), ('*',"Кристалл"), ('^',"Ловушка"), ('#',"Стена"), ('.',"Проход")
     ];
 
-    private void ShowPreview(AdventureMap map)
+    private void ShowSummary(string title, string? version, MapSummary summary, bool field)
     {
-        var summary = MapSummary.For(map);
-        PreviewTitle.Text = map.Title;
-        PreviewVersion.Text = map.Version == null ? "Локальная" : $"v{map.Version}";
+        PreviewTitle.Text = title;
+        PreviewVersion.Text = version == null ? "Локальная" : $"v{version}";
         PreviewVersion.ToolTip = PreviewVersion.Text;
         PreviewDescription.Text = summary.Description;
         PreviewObjective.Text = summary.Objective;
         PreviewRules.Text = summary.Rules;
+        PreviewBoard.Visibility = field ? Visibility.Visible : Visibility.Collapsed;
+        PreviewCard.Visibility = Visibility.Visible;
+        PreviewScroll.ScrollToTop();
+    }
+
+    private void ShowPreview(AdventureMap map)
+    {
+        ShowSummary(map.Title,map.Version,MapSummary.For(map),true);
         int width = map.Rows[0].Length, height = map.Rows.Length;
         PreviewDimensions.Text = $"Поле  {width} × {height}";
         PreviewField.Children.Clear();
@@ -108,8 +117,6 @@ public partial class MainWindow
             item.Children.Add(Text(label,17,Ink("#DFECF3")));
             PreviewLegend.Children.Add(item);
         }
-        PreviewCard.Visibility = Visibility.Visible;
-        PreviewScroll.ScrollToTop();
     }
 
     private static readonly Dictionary<char,DrawingImage> TileArt =

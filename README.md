@@ -28,7 +28,9 @@
 
 Нажмите **«Показать превью»** возле заголовка «Мои карты». Справа появятся поле выбранной версии, обозначения клеток, описание, цель и правила. При смене карты или номера версии панель обновится. Чтобы скрыть её, нажмите **«Свернуть превью»**.
 
-При первом запуске превью свёрнуто. Затем Asterwyld запоминает выбор для текущего пользователя Windows. Панель доступна и ведущему в окне «Сменить карту».
+В окне **«Найти карту»** откройте результат поиска и нажмите **«Показать превью»**. Список версий начинается с самой новой. При переключении версии меняются и превью, и кнопка скачивания. До подтверждения загрузки клиент читает только каталог и историю версий. Для карт реального времени доступно текстовое превью.
+
+При первом запуске превью свёрнуто. Затем Asterwyld запоминает выбор для текущего пользователя Windows. Настройка общая для «Моих карт», поиска и окна «Сменить карту» у ведущего.
 
 ### Обновления карт
 
@@ -75,7 +77,7 @@ dotnet run --project Tests -c Release
 dotnet publish Client -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.4.8`.
+Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.4.9`.
 
 ## Экспериментальная поддержка Epic Online Services
 

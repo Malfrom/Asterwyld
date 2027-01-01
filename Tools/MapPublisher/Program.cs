@@ -45,7 +45,8 @@ try
     };
     byte[] Encode<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value,json);
     var bytes = Encode(map);
-    var release = new MapRelease(version,bytes.Length,Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),track);
+    var release = new MapRelease(version,bytes.Length,Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+        track, FieldPreview.From(map));
     release.Read(project,bytes);
     var next = Encode(releases.Prepend(release).OrderByDescending(r => Versions.Stable(r.Version)));
     var nextCatalog = Encode(catalog.Append(project));

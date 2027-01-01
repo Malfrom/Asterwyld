@@ -38,6 +38,15 @@ internal static class MapLibraryTests
                 if (project.Kind == "adventure")
                 {
                     var level = revision.Read(project, payload);
+                    var preview = revision.Preview?.ToMap(project, revision.Version);
+                    Check(preview is { AudioData: null, Track: null } && preview.Version == level.Version &&
+                        preview.Rows.SequenceEqual(level.Rows) && MapSummary.For(preview) == MapSummary.For(level),
+                        "catalog preview matches installed map without music");
+                    Check((revision with { Preview = null }).Read(project, payload).Version == revision.Version,
+                        "older catalog entries still download");
+                    var altered = FieldPreview.From(level) with { Moves = level.Moves + 1 };
+                    try { (revision with { Preview = altered }).Read(project, payload); throw new Exception("preview mismatch"); }
+                    catch (RuleError) { Check(true, "catalog preview mismatch rejected"); }
                     Check(level.Version == revision.Version, "Git version and title match");
                     if (level.Track is { } track)
                     {
@@ -52,6 +61,9 @@ internal static class MapLibraryTests
                 {
                     using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(payload));
                     using var document = System.Text.Json.JsonDocument.Parse(archive.GetEntry("scenario.json")!.Open());
+                    Check(revision.Brief != null && revision.Brief.Rules == document.RootElement.GetProperty("guide").GetString() &&
+                        revision.Brief.Objective.TrimEnd('.') == document.RootElement.GetProperty("objective").GetString()!.TrimEnd('.'),
+                        "catalog realtime brief matches published scenario");
                     Check(document.RootElement.GetProperty("version").GetString() == revision.Version &&
                         document.RootElement.GetProperty("title").GetString() == project.Title, "Git realtime version and title match");
                 }
@@ -60,6 +72,11 @@ internal static class MapLibraryTests
                 catch (RuleError) { Check(true, "Git content mismatch rejected"); }
             }
         }
+        var sample = new AdventureMap(1,"Ледяной перевал",["S*E","...","..."],1,8,2) { Description="Пройти ущелье" };
+        var samplePreview = FieldPreview.From(sample);
+        Check(samplePreview.ToMap(search[0],"1.2.3").Description == sample.Description, "preview retains author text");
+        try { (samplePreview with { Rows=["S"] }).ToMap(search[0],"1.2.3"); throw new Exception("preview size"); }
+        catch (RuleError) { Check(true,"malformed catalog preview rejected"); }
         Reject(() => MapReleases.Catalog("""[{"id":"../x","kind":"adventure","title":"A"}]"""u8.ToArray()), "Git path traversal");
         var temp = Directory.CreateTempSubdirectory("Asterwyld-");
         try

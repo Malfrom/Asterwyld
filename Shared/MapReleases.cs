@@ -8,7 +8,22 @@ public sealed record MapProject(string Id, string Title, string Kind)
 {
     public bool CanDownload => Kind == "adventure";
 }
-public sealed record MapRelease(string Version, int Bytes, string Sha256, MapTrack? Track = null)
+public sealed record FieldPreview(string[] Rows, int Goal, int Moves, int TrapCost, string? Description = null)
+{
+    public static FieldPreview From(AdventureMap map) =>
+        new(map.Rows, map.Goal, map.Moves, map.TrapCost, map.Description);
+
+    public AdventureMap ToMap(MapProject project, string version)
+    {
+        var map = new AdventureMap(1, project.Title, Rows, Goal, Moves, TrapCost)
+            { Version = version, Description = Description };
+        map.Validate();
+        return map;
+    }
+}
+
+public sealed record MapRelease(string Version, int Bytes, string Sha256, MapTrack? Track = null,
+    FieldPreview? Preview = null, MapSummary? Brief = null)
 {
     public string File(MapProject project) => $"{project.Id}/{Version}/" +
         (project.Kind == "adventure" ? "level.asterwyld" : "map.zip");
@@ -27,6 +42,9 @@ public sealed record MapRelease(string Version, int Bytes, string Sha256, MapTra
         if (map.Version != Version || map.Title != project.Title || project.Kind != "adventure" ||
             map.Track != Track || (Track != null && Track.Project != project.Id))
             throw new RuleError("Название или версия карты не совпадают с каталогом.");
+        if (Preview != null && (!map.Rows.SequenceEqual(Preview.Rows) || map.Goal != Preview.Goal ||
+            map.Moves != Preview.Moves || map.TrapCost != Preview.TrapCost || map.Description != Preview.Description))
+            throw new RuleError("Содержимое карты не совпадает с превью в каталоге.");
         return map;
     }
 }
@@ -76,6 +94,19 @@ public static class MapReleases
             (r.Track != null && (!project.CanDownload || !r.Track.Valid() || r.Track.Project != project.Id))) ||
             list.Select(r => r.Version).Distinct().Count() != list.Length)
             throw new InvalidDataException();
+        foreach (var release in list)
+        {
+            if (release.Preview != null)
+            {
+                if (!project.CanDownload) throw new InvalidDataException();
+                release.Preview.ToMap(project,release.Version);
+            }
+            if (release.Brief is { } brief && (project.CanDownload ||
+                new[] { brief.Description, brief.Objective, brief.Rules }.Any(text =>
+                    string.IsNullOrWhiteSpace(text) || text.Length > 480 ||
+                    Regex.IsMatch(text, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))))
+                throw new InvalidDataException();
+        }
         return list.OrderByDescending(r => Versions.Stable(r.Version)).ToArray();
     }
 

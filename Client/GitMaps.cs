@@ -7,8 +7,13 @@ namespace Asterwyld;
 
 public partial class MainWindow
 {
-    private static string PackageSize(MapRelease release) => release.Track == null ? $"{release.Bytes} байт" :
-        $"с музыкой · {(release.Bytes + release.Track.Bytes) / 1048576.0:F2} МиБ";
+    private static string PackageSize(MapRelease release)
+    {
+        int size = release.Bytes + (release.Track?.Bytes ?? 0);
+        string prefix = release.Track == null ? "" : "с музыкой · ";
+        return prefix + (size < 1024 ? $"{size} байт" : size < 1048576 ? $"{size / 1024.0:F1} КиБ" :
+            $"{size / 1048576.0:F2} МиБ");
+    }
 
     private void GitMaps()
     {
@@ -97,6 +102,7 @@ public partial class MainWindow
         void Browse()
         {
             if (commit == null) return;
+            PreviewCard.Visibility = Visibility.Collapsed;
             help.Text = searchHelp;
             filters.Visibility = Visibility.Visible;
             list.Children.Clear();
@@ -111,7 +117,7 @@ public partial class MainWindow
                 row.Children.Add(arrow);
                 var details = new StackPanel();
                 details.Children.Add(Text(map.Title,20,Gold,true));
-                details.Children.Add(Text(map.Id + (map.CanDownload ? "   ·   Можно скачать" : "   ·   Только история версий"),
+                details.Children.Add(Text(map.Id + (map.CanDownload ? "   ·   Можно скачать" : "   ·   Нужна другая сборка"),
                     15, map.CanDownload ? Frost : Dim));
                 row.Children.Add(details);
                 var button = ButtonFor(row, () => OpenVersions(map));
@@ -131,20 +137,46 @@ public partial class MainWindow
             token.ThrowIfCancellationRequested();
             if (!Body.Children.Contains(pane)) return;
             filters.Visibility = Visibility.Collapsed;
-            help.Text = map.CanDownload ? "Выберите версию для загрузки в библиотеку." : "История версий";
+            help.Text = "Выберите версию, чтобы посмотреть описание, цель и правила.";
             list.Children.Clear();
             list.Children.Add(ButtonFor("←   К результатам поиска", () => { Browse(); query.Focus(); }));
-            var title = Text(map.Title, 22, Gold, true);
-            title.Margin = new Thickness(0,18,0,6);
-            list.Children.Add(title);
-            foreach (var release in history)
+            var header = new DockPanel { Margin = new Thickness(0,20,0,12) };
+            var actions = new StackPanel { Margin = new Thickness(10,0,0,0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(actions, Dock.Right);
+            header.Children.Add(actions);
+            header.Children.Add(Text(map.Title, 24, Gold, true));
+            list.Children.Add(header);
+            var picker = new ComboBox
             {
-                if (map.CanDownload)
-                    list.Children.Add(ButtonFor($"Скачать v{release.Version}    ·    {PackageSize(release)}    ↓",
-                        () => Download(commit, map, release)));
+                Style = (Style)FindResource("MapRevision"), Height = 40,
+                ItemsSource = history.Select(r => $"v{r.Version}    ·    {PackageSize(r)}").ToArray(),
+                SelectedIndex = 0
+            };
+            AutomationProperties.SetName(picker, "Версия карты " + map.Title);
+            picker.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = FindResource("MapScrollBar");
+            list.Children.Add(picker);
+            var footer = new StackPanel { Margin = new Thickness(0,8,0,0) };
+            list.Children.Add(footer);
+            void SelectRelease()
+            {
+                PreviewCard.Visibility = Visibility.Collapsed;
+                actions.Children.Clear();
+                footer.Children.Clear();
+                if (picker.SelectedIndex < 0) return;
+                var release = history[picker.SelectedIndex];
+                if (release.Preview is { } preview)
+                    actions.Children.Add(PreviewButton(() => ShowPreview(preview.ToMap(map,release.Version))));
+                else if (release.Brief is { } brief)
+                    actions.Children.Add(PreviewButton(() => ShowSummary(map.Title,release.Version,brief,false)));
                 else
-                    list.Children.Add(Text($"v{release.Version}    ·    Нужна сборка с поддержкой этой карты в реальном времени.",16,Dim));
+                    actions.Children.Add(Text("Нет превью",16,Dim));
+                if (map.CanDownload)
+                    footer.Children.Add(ButtonFor($"Скачать v{release.Version}   ↓", () => Download(commit,map,release), true));
+                else
+                    footer.Children.Add(Text("Для игры нужна сборка с поддержкой карт в реальном времени.",16,Dim));
             }
+            picker.SelectionChanged += (_,_) => { PlayClick(); SelectRelease(); };
+            SelectRelease();
             pane.ScrollToTop();
         });
         query.TextChanged += (_,_) =>
