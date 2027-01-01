@@ -32,13 +32,13 @@
             <RowDefinition/>
             <RowDefinition Height="42"/>
         </Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
             <Button x:Name="AudioToggle" FontFamily="Segoe MDL2 Assets" Width="44" Padding="0" Margin="4,0,14,0"
                     AutomationProperties.Name="Настройки звука" ToolTip="Настройки звука" Click="ToggleAudio"/>
             <Button Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Width="44" Padding="0" Margin="4,0"
                     ToolTip="Свернуть" Click="Minimize"/>
             <Button x:Name="ViewButton" Content="&#xE923;" FontFamily="Segoe MDL2 Assets" Width="44"
-                    Padding="0" Margin="4,0" ToolTip="Во весь экран / В окне (F11)" Click="ChangeScreen"/>
+                    Padding="0" Margin="4,0" ToolTip="В окно (F11)" Click="ChangeScreen"/>
             <Button Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Width="44" Padding="0" Margin="4,0"
                     ToolTip="Выход" Click="Quit"/>
         </StackPanel>
@@ -159,6 +159,7 @@
         </Grid.RowDefinitions>
         <DockPanel Margin="24,12,24,10">
             <Button x:Name="ArenaClose" Content="Закрыть   ·   Esc" DockPanel.Dock="Right" FontSize="16"
+                WindowChrome.IsHitTestVisibleInChrome="True"
                 Click="CloseArena" Padding="16,8"/>
             <TextBlock Text="{Binding Text, ElementName=PreviewTitle}" Foreground="{StaticResource Gold}"
                 FontFamily="Georgia" FontSize="23" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>

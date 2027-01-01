@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -17,7 +18,7 @@ using Asterwyld;
 [assembly: AssemblyTitle("Asterwyld Launcher")]
 [assembly: AssemblyCompany("Malfrom")]
 [assembly: AssemblyProduct("Asterwyld")]
-[assembly: AssemblyVersion("0.4.11.0")]
+[assembly: AssemblyVersion("0.4.12.0")]
 
 internal sealed class ReleaseInfo
 {
@@ -48,7 +49,7 @@ internal static class Updater
     {
         ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
         var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.11");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("AsterwyldLauncher/0.4.12");
         client.Timeout = TimeSpan.FromMinutes(5);
         client.MaxResponseContentBufferSize = 1024 * 1024;
         return client;
@@ -228,22 +229,57 @@ internal sealed class Launcher : Form
     {
         Text = "Asterwyld";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        FormBorderStyle = FormBorderStyle.FixedSingle;
+        FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
+        AutoScaleDimensions = new SizeF(96,96);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(480, 190);
         BackColor = Color.FromArgb(8, 24, 42);
-        Controls.Add(new Label { Text = "Asterwyld", Location = new Point(28, 22), AutoSize = true,
-            Font = new Font("Georgia", 28), ForeColor = Color.FromArgb(242,211,155) });
+        var title = new Label { Text = "Asterwyld", Location = new Point(28, 22), AutoSize = true,
+            Font = new Font("Georgia", 28), ForeColor = Color.FromArgb(242,211,155) };
+        Controls.Add(title);
+        AddWindowButton("\uE921", "Свернуть", 88, Color.FromArgb(33,63,83),
+            () => WindowState = FormWindowState.Minimized);
+        AddWindowButton("\uE8BB", "Закрыть", 46, Color.FromArgb(153,49,56), Close);
         openCatalog = maps;
         status = new Label { Location = new Point(32, 90), Size = new Size(420, 50),
             Font = new Font("Segoe UI", 11), ForeColor = Color.WhiteSmoke };
         bar = new ProgressBar { Location = new Point(34, 145), Size = new Size(410, 8) };
         Controls.Add(status);
         Controls.Add(bar);
+        MouseDown += MoveSplash;
+        title.MouseDown += MoveSplash;
+        status.MouseDown += MoveSplash;
         FormClosing += (s,e) => cancel.Cancel();
         Shown += Start;
+    }
+
+    private void AddWindowButton(string glyph, string name, int inset, Color hover, Action action)
+    {
+        var button = new Button {
+            Text = glyph, AccessibleName = name, FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe MDL2 Assets", 11), ForeColor = Color.WhiteSmoke,
+            BackColor = BackColor, Cursor = Cursors.Hand, Size = new Size(38,34),
+            Location = new Point(ClientSize.Width-inset,8), Anchor = AnchorStyles.Top | AnchorStyles.Right
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = hover;
+        button.Click += (_,_) => action();
+        Controls.Add(button);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    private void MoveSplash(object sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        const int WmNcLButtonDown = 0x00A1, HtCaption = 2;
+        var control = (Control)sender;
+        var point = control.PointToScreen(e.Location);
+        control.Capture = false;
+        SendMessage(Handle,WmNcLButtonDown,(IntPtr)HtCaption,(IntPtr)((point.Y << 16) | (point.X & 0xffff)));
     }
 
     private async void Start(object sender, EventArgs args)

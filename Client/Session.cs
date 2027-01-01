@@ -4,9 +4,12 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Shell;
 
 namespace Asterwyld;
 
@@ -219,21 +222,60 @@ public partial class MainWindow
     private void Minimize(object sender, RoutedEventArgs args) => WindowState = WindowState.Minimized;
     private void ChangeScreen(object sender, RoutedEventArgs args) => ToggleScreen();
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref uint value, int size);
+
+    private bool windowPositioned;
+
     private void ToggleScreen()
     {
-        bool full = WindowStyle != WindowStyle.None;
-        WindowState = WindowState.Normal;
-        WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow;
-        ResizeMode = full ? ResizeMode.NoResize : ResizeMode.CanResize;
-        if (full) WindowState = WindowState.Maximized;
+        // Both modes use WindowStyle.None. Only windowed mode needs native drag and resize zones.
+        if (WindowState != WindowState.Maximized)
+        {
+            ResizeMode = ResizeMode.NoResize;
+            WindowChrome.SetWindowChrome(this,null);
+            WindowState = WindowState.Maximized;
+        }
         else
         {
-            var area = SystemParameters.WorkArea;
-            Width = Math.Min(1280, area.Width * 0.9);
-            Height = Math.Min(800, area.Height * 0.9);
-            Left = (area.Width - Width) / 2;
-            Top = (area.Height - Height) / 2;
+            // Read the maximized window's monitor before Windows restores its normal bounds.
+            Rect area = SystemParameters.WorkArea;
+            if (!windowPositioned && PresentationSource.FromVisual(this)?.CompositionTarget is { } display)
+            {
+                var origin = display.TransformFromDevice.Transform(PointToScreen(new Point(0,0)));
+                area = new Rect(origin,RenderSize);
+            }
+            WindowChrome.SetWindowChrome(this,new WindowChrome {
+                CaptionHeight = 55, ResizeBorderThickness = new Thickness(7),
+                GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0),
+                UseAeroCaptionButtons = false
+            });
+            ResizeMode = ResizeMode.CanResize;
+            WindowState = WindowState.Normal;
+            if (!windowPositioned)
+            {
+                windowPositioned = true;
+                Width = Math.Clamp(area.Width * 0.9,MinWidth,1280);
+                Height = Math.Clamp(area.Height * 0.9,MinHeight,800);
+                Left = area.Left + (area.Width - Width) / 2;
+                Top = area.Top + (area.Height - Height) / 2;
+            }
+            if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
+            {
+                const int BorderColor = 34;
+                uint noColor = 0xFFFFFFFE;
+                DwmSetWindowAttribute(new WindowInteropHelper(this).Handle,BorderColor,ref noColor,sizeof(uint));
+            }
         }
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized || ViewButton == null) return;
+        bool full = WindowState == WindowState.Maximized;
+        ViewButton.Content = full ? "\uE923" : "\uE922";
+        ViewButton.ToolTip = full ? "В окно (F11)" : "Во весь экран (F11)";
     }
 
     private void KeyPressed(object sender, KeyEventArgs e)
@@ -260,7 +302,7 @@ public partial class MainWindow
         {
             if (editing) { editing = false; RenderRoom(); }
             else if (state == null && Brand.Visibility != Visibility.Visible) Home();
-            else if (WindowStyle == WindowStyle.None) ToggleScreen();
+            else if (WindowState == WindowState.Maximized) ToggleScreen();
             else return;
             PlayClick();
             e.Handled = true;
