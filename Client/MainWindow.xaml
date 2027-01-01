@@ -43,8 +43,8 @@
                     ToolTip="Выход" Click="Quit"/>
         </StackPanel>
         <Viewbox Grid.Row="1" Margin="0,4" HorizontalAlignment="Left" VerticalAlignment="Center"
-            Stretch="Uniform" StretchDirection="Both" MaxHeight="950" MaxWidth="1100">
-            <Grid Width="830" MinHeight="730">
+            Stretch="Uniform" StretchDirection="Both" MaxHeight="950" MaxWidth="1740">
+            <StackPanel Orientation="Horizontal" MinWidth="830" MinHeight="730">
                 <StackPanel x:Name="Page" Width="690" HorizontalAlignment="Left" Margin="70,0,0,0"
                     VerticalAlignment="Center">
                     <StackPanel x:Name="Brand" Orientation="Horizontal" Margin="0,0,0,16">
@@ -62,7 +62,49 @@
                     <TextBlock x:Name="Notice" TextWrapping="Wrap" Foreground="#FFDCAD" FontSize="16"
                         Margin="0,10,0,0" MinHeight="24"/>
                 </StackPanel>
-            </Grid>
+                <Border x:Name="PreviewCard" Visibility="Collapsed" VerticalAlignment="Center"
+                    Width="506" Margin="40,0,14,0" BorderThickness="1" CornerRadius="10" BorderBrush="#BCAB8960">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                            <GradientStop Color="#F3143046" Offset="0"/>
+                            <GradientStop Color="#F407182A" Offset="0.55"/>
+                            <GradientStop Color="#F509192C" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <ScrollViewer x:Name="PreviewScroll" MaxHeight="712" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel Margin="24,19,24,22">
+                            <DockPanel>
+                                <TextBlock x:Name="PreviewVersion" DockPanel.Dock="Right" FontSize="16"
+                                    Foreground="{StaticResource Frost}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                    MaxWidth="134" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="PreviewTitle" FontSize="27" FontFamily="Georgia"
+                                    Foreground="{StaticResource Gold}" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <TextBlock x:Name="PreviewDescription" Margin="0,9,0,0" TextWrapping="Wrap"
+                                FontSize="18" Foreground="#CCDDE8"/>
+                            <Border Height="1" Background="#556893A8" Margin="0,17,0,14"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="264"/>
+                                    <ColumnDefinition/>
+                                </Grid.ColumnDefinitions>
+                                <UniformGrid x:Name="PreviewField" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PreviewDimensions" FontSize="18" Foreground="{StaticResource Gold}"
+                                        Margin="0,0,0,6" FontFamily="Georgia"/>
+                                    <StackPanel x:Name="PreviewLegend"/>
+                                </StackPanel>
+                            </Grid>
+                            <Border Height="1" Background="#556893A8" Margin="0,17,0,15"/>
+                            <TextBlock Text="Цель" FontSize="21" Foreground="{StaticResource Gold}" FontFamily="Georgia"/>
+                            <TextBlock x:Name="PreviewObjective" Margin="0,5,0,0" FontSize="18" Foreground="#F2F4FF" TextWrapping="Wrap"/>
+                            <TextBlock Text="Правила" FontSize="21" Margin="0,13,0,0" Foreground="{StaticResource Gold}" FontFamily="Georgia"/>
+                            <TextBlock x:Name="PreviewRules" Margin="0,5,0,0" FontSize="18" Foreground="#DFECF3" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </StackPanel>
         </Viewbox>
         <Button Grid.Row="2" x:Name="VersionLink" Click="CheckRelease" Padding="9,4" BorderBrush="Transparent"
            Background="#77071324" HorizontalAlignment="Left" Foreground="{StaticResource Dim}" FontSize="14"

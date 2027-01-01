@@ -12,7 +12,7 @@ internal static class TransferTests
     public static async Task Run()
     {
         var map = AdventureMap.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Maps/IcePass/1.0.0/level.asterwyld")));
-        map = map with { Version = "2.3.4" };
+        map = map with { Version = "2.3.4", Description = "Горная дорога между скалами." };
         var server = new PeerHost("Хост", "adventure", map);
         var join = server.Handle("test-peer", new(1, Catalog.Protocol, "Гость", null));
         var preview = join.Board!;
@@ -92,6 +92,7 @@ internal static class TransferTests
         var welcome = await remote.Join("Player");
         Check(welcome.Board.Map == null && welcome.Board.Offer != null, "LAN preview only");
         var downloaded = await new MapTransfer().Resolve(welcome.Board, _ => true, remote.Send);
+        Check(downloaded.Map?.Description == map.Description, "preview author text survives guest transfer");
         Check(downloaded.Map?.Rows.SequenceEqual(map.Rows) == true && downloaded.Map.Version == "2.3.4", "TLS transfer preserves version");
         await remote.Send(new Command("leave",0));
         var board = local.Send(new("poll",0));

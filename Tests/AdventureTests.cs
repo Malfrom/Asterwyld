@@ -24,6 +24,17 @@ internal static class AdventureTests
             """;
         static AdventureMap Parse(string text) => AdventureMap.Parse(Encoding.UTF8.GetBytes(text));
         var level = Parse(json);
+        var described = level with { Description = "От тёмной шахты до выхода над рекой." };
+        var info = MapSummary.For(AdventureMap.Parse(MapTransfer.Encode(described)));
+        Check(info.Description == described.Description && info.Objective.Contains("11 ходов") &&
+            info.Rules.Contains("3 хода"), "preview description, budget and total trap cost");
+        var simple = MapSummary.For(level with { Rows=["S*E","...","..."], Goal=1, Moves=21 });
+        Check(simple.Objective.Contains("21 ход") && simple.Description.Contains("C1") && simple.Description.Contains("A1") &&
+            !simple.Rules.Contains("ловушк") && !simple.Rules.Contains("стен"), "preview omits absent obstacles");
+        Check(MapSummary.For(level with { Goal=1 }).Objective.Contains("1 из 2"), "preview partial goal");
+        Check(!Encoding.UTF8.GetString(MapTransfer.Encode(level)).Contains("description"), "preview legacy bytes unchanged");
+        Reject<RuleError>(() => (level with { Description = new string('я',241) }).Validate(), "preview length limit");
+        Reject<RuleError>(() => (level with { Description = "тест\u202E!" }).Validate(), "preview control characters");
         var winter = level with { Music = "ice-pass" };
         Check(AdventureMap.Parse(MapTransfer.Encode(winter)).Music == "ice-pass", "map music survives transfer");
         Reject<RuleError>(() => (level with {Music = "../menu.wav"}).Validate(), "reject audio path");

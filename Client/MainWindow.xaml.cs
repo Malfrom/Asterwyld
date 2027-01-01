@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        previewExpanded = LoadPreviewPreference();
+        PreviewScroll.Resources[typeof(ScrollBar)] = FindResource("MapScrollBar");
         ConfigureAudio();
         PreviewMouseDown += (_, _) =>
         {
@@ -87,6 +89,7 @@ public partial class MainWindow : Window
 
     private void Begin(string? title = null)
     {
+        PreviewCard.Visibility = Visibility.Collapsed;
         updateRows.Clear();
         Body.Children.Clear();
         Notice.Text = "";

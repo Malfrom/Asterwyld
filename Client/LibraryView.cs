@@ -164,13 +164,24 @@ public partial class MainWindow
                 customMap = active == null ? null : OpenEntry(active);
                 selectedMapId = customMap == null ? null : active!.Id;
             }
-            var header = new DockPanel();
+        }
+        var header = new DockPanel();
+        var previewMap = inLobby ? state?.Map : customMap;
+        if (previewMap != null && groups.Count > 0)
+        {
+            var toggle = PreviewButton(previewMap);
+            DockPanel.SetDock(toggle, Dock.Right);
+            header.Children.Add(toggle);
+        }
+        if (!inLobby)
+        {
             var players = Text("1–8 игроков", 15, Dim);
+            players.Margin = new Thickness(0,0,16,0);
             DockPanel.SetDock(players, Dock.Right);
             header.Children.Add(players);
-            header.Children.Add(Text($"Мои карты  ·  {groups.Count}", 19, Gold, true));
-            Add(header, 18);
         }
+        header.Children.Add(Text($"Мои карты  ·  {groups.Count}", 19, Gold, true));
+        Add(header, 14);
         if (groups.Count == 0)
         {
             var hint = Text(inLobby ? "В библиотеке нет других карт." :
