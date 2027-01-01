@@ -1,0 +1,317 @@
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace RuneHall;
+
+public partial class MainWindow : Window
+{
+    private readonly TextBox name = new() { MaxLength = 18, Text = $"Странник{Random.Shared.Next(100, 1000)}" };
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RuneHall", "name.txt");
+    private Game chosen = Catalog.Games[0];
+    private DirectHost? host;
+    private GuestConnection? guest;
+    private Board? state;
+    private Guid me;
+    private IPAddress address = IPAddress.Loopback;
+    private bool editing, entering, playingAction, polling, closing, failedPoll;
+    private int generation;
+    private DateTime? lastSuccess;
+    private Brush Gold => (Brush)FindResource("Gold");
+    private Brush Frost => (Brush)FindResource("Frost");
+    private Brush Dim => (Brush)FindResource("Dim");
+    private static Brush Ink(string hex) => (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!;
+    private static readonly string[] Runes = ["◇","☀","☾","♞","⚓","♜","✦"];
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        try { if (File.Exists(profile)) name.Text = File.ReadAllText(profile).Trim(); } catch (Exception) { }
+        timer.Tick += async (_, _) => await Poll();
+        Home();
+    }
+
+    private static TextBlock Text(string text, double size, Brush? brush = null, bool heading = false) => new()
+    {
+        Text = text, FontSize = size, Foreground = brush ?? Brushes.WhiteSmoke,
+        FontFamily = new FontFamily(heading ? "Georgia" : "Segoe UI"), TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static Button ButtonFor(object label, Action click, bool primary = false)
+    {
+        var b = new Button { Content = label, MinHeight = 46, Margin = new Thickness(0, 7, 0, 0) };
+        if (primary)
+        {
+            b.Background = new LinearGradientBrush(Color.FromRgb(255,229,170), Color.FromRgb(216,166,91), 90);
+            b.Foreground = Ink("#261B10");
+            b.BorderBrush = Ink("#FFEBC4");
+            b.MinHeight = 52;
+            b.FontSize = 19;
+        }
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    private void Add(FrameworkElement element, int gap = 0)
+    {
+        if (gap != 0) element.Margin = new Thickness(0, gap, 0, 0);
+        Body.Children.Add(element);
+    }
+
+    private void Begin(string? title = null)
+    {
+        Body.Children.Clear();
+        Notice.Text = "";
+        Brand.Visibility = title == null ? Visibility.Visible : Visibility.Collapsed;
+        if (title != null) Add(Text(title, 36, Gold, true));
+    }
+
+    private void Home()
+    {
+        Begin();
+        Add(Text("Имя игрока", 16, Dim));
+        Add(name, 6);
+        Add(Text("Выберите игру", 16, Dim), 22);
+        foreach (var game in Catalog.Games)
+        {
+            bool active = chosen == game;
+            var row = new DockPanel();
+            var icon = Text(game.Id == "pairs" ? "✧" : "♜", 34, active ? Frost : Dim);
+            icon.FontFamily = new FontFamily("Segoe UI Symbol");
+            icon.Width = 55;
+            row.Children.Add(icon);
+            var mark = Text(active ? "◉" : "○", 23, active ? Frost : Dim);
+            DockPanel.SetDock(mark, Dock.Right);
+            row.Children.Add(mark);
+            var details = new StackPanel();
+            details.Children.Add(Text(game.Title, 20, null, true));
+            details.Children.Add(Text($"{game.Minimum}–8 игроков  ·  " + (game.Id == "pairs" ? "Вместе" : "Каждый за себя"), 14, Dim));
+            row.Children.Add(details);
+            var option = ButtonFor(row, () => { chosen = game; Home(); });
+            option.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            if (active) { option.BorderBrush = Frost; option.Background = Ink("#D3133949"); }
+            Add(option);
+        }
+        Add(Text(chosen.Rules, 16, Dim), 11);
+        Add(ButtonFor("Создать комнату", () => _ = Enter(null), true), 22);
+        Add(ButtonFor("Войти по приглашению", JoinPage), 10);
+    }
+
+    private void JoinPage()
+    {
+        Begin("Войти по приглашению");
+        Add(Text("Имя игрока", 16, Dim), 22);
+        Add(name, 6);
+        Add(Text("Вставьте приглашение от ведущего", 16, Dim), 18);
+        var field = new TextBox { MaxLength = 180, TextWrapping = TextWrapping.Wrap, Height = 110, FontSize = 16 };
+        Add(field, 6);
+        Add(ButtonFor("Вставить из буфера", () =>
+        {
+            try { field.Text = Clipboard.GetText().Trim(); }
+            catch { Notice.Text = "Не удалось прочитать буфер. Нажмите Ctrl+V в поле."; }
+        }));
+        var connect = ButtonFor("Подключиться", () => _ = Enter(field.Text), true);
+        connect.IsDefault = true;
+        Add(connect, 24);
+        Add(ButtonFor("Назад", Home));
+        field.Focus();
+    }
+
+    private async Task Enter(string? invitation)
+    {
+        if (entering || state != null || closing) return;
+        entering = true;
+        Body.IsEnabled = false;
+        Notice.Text = invitation == null ? "Открываем комнату…" : "Подключаемся…";
+        try
+        {
+            Welcome welcome;
+            if (invitation == null)
+            {
+                address = LocalAddresses().FirstOrDefault() ?? IPAddress.Loopback;
+                host = new DirectHost(name.Text, chosen.Id);
+                await host.StartAsync();
+                welcome = host.Owner;
+            }
+            else
+            {
+                guest = new GuestConnection(Invite.Parse(invitation));
+                welcome = await guest.Join(name.Text.Trim());
+            }
+            if (closing) { await Disconnect(); return; }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(profile)!);
+                File.WriteAllText(profile, name.Text.Trim());
+            }
+            catch (Exception) { }
+            me = welcome.Id;
+            lastSuccess = DateTime.UtcNow;
+            state = welcome.Board;
+            RenderRoom();
+            timer.Start();
+        }
+        catch (Exception e)
+        {
+            await Disconnect();
+            Notice.Text = e is RuleError or FormatException ? e.Message :
+                invitation == null ? "Не удалось открыть TCP 5187. Проверьте, не создана ли уже комната на этом ПК." :
+                "Нет связи с ведущим. Проверьте приглашение, сеть и доступность TCP 5187.";
+        }
+        finally { entering = false; Body.IsEnabled = true; }
+    }
+
+    private static IPAddress[] LocalAddresses()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .OrderByDescending(n => n.GetIPProperties().GatewayAddresses.Count > 0)
+                .ThenByDescending(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => a.Address))
+                .Where(a => !a.IsIPv6LinkLocal && !a.IsIPv6Multicast && !a.ToString().StartsWith("169.254."))
+                .Distinct().OrderBy(a => a.AddressFamily != AddressFamily.InterNetwork).ToArray();
+        }
+        catch (NetworkInformationException) { return []; }
+    }
+
+    private void AddressPage()
+    {
+        editing = true;
+        Begin("Адрес для друзей");
+        Add(Text("В одной сети выберите адрес вашего ПК. Для подключения через интернет введите доступный извне IP вручную.", 17, Dim), 18);
+        var field = new TextBox { Text = address.ToString(), MaxLength = 48 };
+        Add(field, 15);
+        var addresses = LocalAddresses();
+        var list = new ComboBox { ItemsSource = addresses, FontSize = 16, Height = 36 };
+        list.SelectionChanged += (_, _) => { if (list.SelectedItem is IPAddress ip) field.Text = ip.ToString(); };
+        if (addresses.Length > 0) Add(list, 8);
+        Add(Text("Для IPv4 за роутером нужен проброс TCP 5187 на этот ПК. При CGNAT попросите ведущего с публичным адресом создать комнату.", 16, Dim), 18);
+        Add(ButtonFor("Сохранить адрес", () =>
+        {
+            if (!IPAddress.TryParse(field.Text.Trim(), out var ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+            { Notice.Text = "Введите IP-адрес без порта."; return; }
+            address = ip;
+            editing = false;
+            RenderRoom();
+        }, true), 22);
+        Add(ButtonFor("Назад", () => { editing = false; RenderRoom(); }));
+    }
+
+    private void CopyInvite()
+    {
+        try
+        {
+            Clipboard.SetText(new Invite(address, state!.Code, host!.Pin).ToString());
+            Notice.Text = "Скопировано. Отправьте приглашение друзьям лично.";
+        }
+        catch { Notice.Text = "Буфер обмена занят. Повторите попытку."; }
+    }
+
+    private void RenderRoom()
+    {
+        if (state is not { } s || editing) return;
+        var game = Catalog.Find(s.Game)!;
+        if (s.Phase == "lobby")
+        {
+            Begin("Комната  " + s.Code);
+            if (host != null)
+            {
+                var row = new DockPanel();
+                var edit = ButtonFor("Адрес", AddressPage);
+                edit.Margin = new Thickness(10, 7, 0, 0);
+                DockPanel.SetDock(edit, Dock.Right);
+                row.Children.Add(edit);
+                row.Children.Add(ButtonFor("Скопировать приглашение", CopyInvite));
+                Add(row, 4);
+                Add(Text(IPAddress.IsLoopback(address) ? "Только этот ПК. Для друзей выберите «Адрес»." :
+                    $"В приглашении виден IP  {address}", 15, Dim), 5);
+                var other = Catalog.Games.Single(g => g != game);
+                Add(ButtonFor(game.Title + "    ⇄    Сменить", () => Act("choose", game: other.Id)), 13);
+            }
+            else Add(Text(game.Title, 24, Frost, true), 14);
+            Add(Text(game.Rules, 16, Dim), 8);
+            Add(Text($"Игроки  {s.Members.Length} / {Catalog.Limit}", 16, Gold), 13);
+            foreach (var p in s.Members)
+            {
+                var row = new DockPanel();
+                var tag = Text(p == s.Members[0] ? "Ведущий" : p.Ready ? "Готов" : "Ожидание", 16, p.Ready ? Frost : Dim);
+                DockPanel.SetDock(tag, Dock.Right);
+                row.Children.Add(tag);
+                row.Children.Add(Text(p.Name + (p.Id == me ? "  (вы)" : ""), 17));
+                Add(row, 3);
+            }
+            if (host != null)
+            {
+                bool enough = s.Members.Length >= game.Minimum;
+                bool ready = s.Members.Skip(1).All(p => p.Ready);
+                var launch = ButtonFor(!enough ? "Пригласите ещё одного игрока" : !ready ? "Ждём готовности игроков" :
+                    "Начать игру", () => Act("start"), true);
+                launch.IsEnabled = enough && ready;
+                Add(launch, 16);
+            }
+            else Add(ButtonFor(s.Members.Single(p => p.Id == me).Ready ? "Отменить готовность" : "Готов", () => Act("ready"), true), 16);
+            if (s.Message.Length > 0) Notice.Text = s.Message;
+        }
+        else
+        {
+            Begin(game.Title);
+            Add(Text(game.Rules, 17, Dim), 14);
+            var active = s.Members[s.Turn];
+            bool mine = s.Phase == "play" && active.Id == me;
+            Add(Text(s.Phase == "end" ? s.Message : s.Phase == "reveal" ? "Сравниваем руны…" :
+                mine ? "Ваш ход" : "Ходит " + active.Name, 23, Frost), 18);
+            if (game.Id == "pairs")
+            {
+                Add(Text("Осталось ходов  " + s.Remaining, 17, Dim), 7);
+                var cells = new UniformGrid { Columns = 4, Rows = 3, Height = 260 };
+                for (int i = 0; i < s.Cards.Length; i++)
+                {
+                    int index = i;
+                    var glyph = Text(Runes[s.Cards[i]], 36, s.Cards[i] > 0 ? Gold : Dim);
+                    glyph.FontFamily = new FontFamily("Segoe UI Symbol");
+                    var cell = ButtonFor(glyph, () => Act("move", index));
+                    cell.Margin = new Thickness(4);
+                    cell.IsHitTestVisible = cell.Focusable = mine && s.Cards[i] == 0;
+                    cell.IsEnabled = mine || s.Cards[i] != 0;
+                    if (s.Cards[i] != 0) cell.Background = Ink("#14616E");
+                    cells.Children.Add(cell);
+                }
+                Add(cells, 12);
+            }
+            else
+            {
+                Add(Text("Камней в круге  " + s.Remaining, 19, Gold), 20);
+                var gems = new UniformGrid { Columns = 7, Rows = 3, Height = 144 };
+                for (int i = 0; i < 21; i++)
+                {
+                    var gem = Text(i < s.Remaining ? "◆" : "◇", 32, i < s.Remaining ? Frost : Ink("#556275"));
+                    gem.HorizontalAlignment = HorizontalAlignment.Center;
+                    gems.Children.Add(gem);
+                }
+                Add(gems, 12);
+                var moves = new UniformGrid { Columns = 3 };
+                foreach (var n in new[] { 1, 2, 3 })
+                {
+                    var b = ButtonFor($"Взять {n}", () => Act("move", n), true);
+                    b.IsEnabled = mine && n <= s.Remaining;
+                    b.Margin = new Thickness(4);
+                    moves.Children.Add(b);
+                }
+                Add(moves, 10);
+                if (s.Phase != "end") Add(Text(s.Message, 16, Dim), 6);
+            }
+            if (host != null) Add(ButtonFor("Вернуться в лобби", () => Act("back")), 20);
+        }
+        Add(ButtonFor(host != null ? "Закрыть комнату" : "Выйти из комнаты", () => _ = Leave()), 10);
+    }
+}
