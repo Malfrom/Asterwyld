@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync as read} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {navigation} from '../web/navigation.mjs'
-import {createRegions} from '../web/regions.mjs'
+import {createRegions,createActivations} from '../web/regions.mjs'
 import {createCampaign} from '../web/campaign.mjs'
 import {pack,unpack} from '../web/siege-wire.mjs'
 
@@ -12,6 +12,18 @@ const party=(...ids)=>ids.map((kind,i)=>({kind,name:kind,id:'p'+i}))
 const run=(game,count)=>{for(let i=0;i<count;i++)game.step(.05)}
 const frame=s=>JSON.parse(JSON.stringify(pack(s)))
 const receive=(s,players)=>unpack(s,players,map,roster,goods)
+{
+ for(const [kind,id] of Object.entries(map.activations.byKind)){
+  const t=createActivations(map.activations)
+  assert(!t.enabled(id));assert(t.enabled('unrelated'))
+  t.enter({x:0,y:0,kind});assert(!t.enabled(id))
+  t.enter({x:-304,y:-9024,kind,benched:true});assert(!t.enabled(id))
+  t.enter({x:-4032,y:-5824,kind});assert(t.enabled(id))
+  const second=createActivations(map.activations)
+  assert(!second.enabled(id))
+  second.enter({x:-304,y:-9024,kind});assert(second.enabled(id))
+ }
+}
 
 // The digest is for the original WPM cell data, excluding its 16-byte header.
 {
@@ -73,8 +85,9 @@ const receive=(s,players)=>unpack(s,players,map,roster,goods)
   note:(name,cue)=>notes.push([name,cue]),fx:(...args)=>effects.push(args)
  })
  assert.equal(cfg.events.length,17)
- assert.equal(units.length,16)
- assert.equal(units.filter(u=>u.structure).length,6)
+ assert.equal(units.length,20)
+ assert.equal(units.filter(u=>u.structure).length,10)
+ assert.deepEqual(units.filter(u=>u.kind==='ntt1').map(u=>[u.x,u.y]),[-2304,-1792,1792,2304].map(x=>[x,-4352]))
  const originals=units.slice()
  for(const entry of cfg.events){
   const [x0,y0,x1,y1]=entry.bounds,p={x:(x0+x1)/2,y:(y0+y1)/2}

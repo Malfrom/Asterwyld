@@ -68,6 +68,41 @@ const copy=x=>JSON.parse(JSON.stringify(x))
   }
   assert.deepEqual(s,replay)
 }
+{
+  const cfg=copy(waves)
+  cfg.start=[]
+  cfg.tasks.inspect={after:3,actions:[{op:'emit',type:'check',data:{closed:'$closed'}}]}
+  cfg.signals.source=[{op:'arm',tasks:['inspect'],parallel:true}]
+  for(const op of ['arm','pause','resume','stop'])cfg.signals[op]=[{op,tasks:['inspect']}]
+  const scheduler=createDirector(cfg)
+  const begin=()=>scheduler.createState({mode:'training',slots:2})
+  const {step,signal}=scheduler
+  const a=begin()
+  signal(a,'destroy',{id:'oak'})
+  step(a,2)
+  signal(a,'destroy',{id:'pine'})
+  assert.deepEqual(step(copy(a),4),[{at:3,type:'check',closed:true},{at:5,type:'check',closed:true}])
+  const replace=copy(a)
+  signal(replace,'arm')
+  assert.deepEqual(step(replace,6),[{at:5,type:'check',closed:true}])
+  const cancel=copy(a)
+  signal(cancel,'stop')
+  assert.deepEqual(step(cancel,6),[])
+  signal(a,'pause');assert.deepEqual(step(a,6),[])
+  signal(a,'resume')
+  assert.deepEqual(step(a,4).map(v=>v.at),[9,11])
+  const b=begin()
+  signal(b,'destroy',{id:'oak'})
+  signal(b,'destroy',{id:'pine'})
+  assert.deepEqual(step(b,3).map(v=>v.at),[3,3])
+  const c=begin()
+  signal(c,'destroy',{id:'oak'})
+  assert.deepEqual(step(c,3),[{at:3,type:'check',closed:false}])
+  signal(c,'destroy',{id:'pine'})
+  assert.deepEqual(step(c,3),[{at:6,type:'check',closed:true}])
+  cfg.signals.source[0].tasks=['pulse']
+  assert.throws(()=>createDirector(cfg),TypeError)
+}
 assert.throws(()=>d.step(fresh(),-1),TypeError)
 assert.throws(()=>d.createState({slots:3,mode:'training'}),TypeError)
 for(const patch of [

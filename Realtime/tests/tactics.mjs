@@ -16,7 +16,9 @@ const ai=createTactics(map,state,{random:()=>0,fx:()=>{},hurt:(h,e,n)=>{damage+=
 const ids=new Set(Object.values(map.types).flatMap(t=>t.skills))
 for(const list of Object.values(map.encounters.corridor))for(const id of list)ids.add(id)
 for(const boss of [map.encounters.keep,map.encounters.final])for(const [id] of boss.skills)ids.add(id)
-assert.equal(ids.size,81)
+for(const u of Object.values(map.fixed))for(const id of u.extreme?.add??[])ids.add(id)
+for(const id of Object.keys(map.patrol.profile.ranks))ids.add(id)
+assert.equal(ids.size,84)
 assert.deepEqual(new Set(Object.keys(map.tactics)),ids)
 for(const id of ids){
  const e=make('test')

@@ -1,5 +1,5 @@
 // A scripted defender has no player slot and receives no loot or quest credit.
-export function createRescue(rule,s,{reg,champ,ctx,roster,schedule,note,move}){
+export function createRescue(rule,s,{reg,champ,ctx,roster,schedule,note,move,goods,tactics}){
  if(!rule?.kind)return null
  let defender,begin,unleashed=false
  const cast=id=>champ.cast(defender,ctx,defender.skills.findIndex(a=>a.id===id))
@@ -11,6 +11,9 @@ export function createRescue(rule,s,{reg,champ,ctx,roster,schedule,note,move}){
   const d=defender=champ.init({...reg(rule.spawn),kind:rule.kind,id:'@guard',owner:rule.owner,room:0,
    level:1,until:begin+rule.seconds,attack:0,defender:true})
   const base=roster.heroes[d.kind]
+  d.inventory=rule.inventory?.slice()??[]
+  const stone=d.inventory.map(id=>goods.items[id]).find(v=>v.action?.type==='rebirth')
+  if(stone)d.lives={count:stone.charges,delay:stone.action.seconds}
   d.level=rule.level
   for(const [i,k] of ['str','agi','int'].entries())d.bonuses[k]=rule.stats-base.stats[i]-(d.level-1)*base.growth[i]
   for(const skill of d.skills)if(!skill.fixed)skill.rank=Math.min(skill.max,rule.rank[skill.id]||0)
@@ -40,6 +43,21 @@ export function createRescue(rule,s,{reg,champ,ctx,roster,schedule,note,move}){
    ctx.fx('warn',d.x,d.y)
   }
   if(t<rule.intro||s.event||s.stage==='scene')return
+  if(!d.hp){
+   if(!d.lives?.count)return
+   d.reviveAt??=s.time+d.lives.delay
+   if(s.time<d.reviveAt)return
+   d.lives.count--;delete d.reviveAt
+   d.hp=d.maxHp;d.mana=d.maxMana;ctx.fx('respawn',d.x,d.y)
+  }
+  const aura=tactics[rule.aura]
+  if(aura&&!(d.nextPulse>s.time)){
+   d.nextPulse=s.time+1
+   for(const v of [d,...ctx.heroes,...ctx.summons.filter(v=>v!==d)]){
+    if(!v.room&&v.hp>0&&!v.benched&&Math.hypot(v.x-d.x,v.y-d.y)<=aura.radius)
+     v.hp=Math.min(v.maxHp,v.hp+v.maxHp*aura.fraction)
+   }
+  }
   if(!unleashed){cast(rule.form);unleashed=true}
   champ.step(d,ctx,dt)
   const i=Math.floor((t-rule.first)/rule.period)

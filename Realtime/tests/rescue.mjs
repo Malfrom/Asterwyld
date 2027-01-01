@@ -32,6 +32,7 @@ for(const mode of ['normal','extreme1']){
  if(mode!=='normal')continue
  const d=s.summons.find(a=>a.defender)
  assert.deepEqual([d.str,d.agi,d.int,d.level],[5000,5000,5000,30])
+ assert.equal(d.lives.count,5)
  assert(!s.core.shield)
  until(5.2)
  assert(s.core.shield>0)

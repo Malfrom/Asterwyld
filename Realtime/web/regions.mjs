@@ -1,3 +1,17 @@
+// Unlock a scripted hook once per party. Each campaign owns a separate set.
+export function createActivations(rule){
+ if(!rule)return null
+ const active=new Set(),controlled=new Set(Object.values(rule.byKind))
+ return {
+  enter(h){
+   const key=rule.byKind[h.kind]
+   if(!key||active.has(key)||h.departed||h.benched)return
+   if(rule.regions.some(([l,b,r,t])=>h.x>=l&&h.x<=r&&h.y>=b&&h.y<=t))active.add(key)
+  },
+  enabled:id=>!controlled.has(id)||active.has(id)
+ }
+}
+
 // Each entry runs once for the team. The speaker and its reinforcements are
 // independent entities: the script promotes the former, never the copy.
 export function createRegions(config,s,{spawn,note,fx}){

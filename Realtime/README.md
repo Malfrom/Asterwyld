@@ -16,6 +16,9 @@
 | --- | --- |
 | campaign.json, сетка проходимости, области, врата, волны, цели и параметры боя | campaign.mjs, director.mjs |
 | campaign.json, таблица tactics и привязки skills у типов существ | tactics.mjs |
+| campaign.json, размещение, начальные характеристики, ранги, снаряжение и выдача добычи | placements.mjs |
+| campaign.json, приказы по областям и управление элитными отрядами | orders.mjs |
+| campaign.json, повышение ранга командующего, групповые усиления и цепные атаки | commander.mjs |
 | roster.json, герои, превращения, ранги, стоимости и эффекты | champions.mjs, portraits.mjs |
 | goods.json, снаряжение, рецепты, торговцы и награды | goods.mjs, forge.mjs |
 
@@ -32,7 +35,7 @@
 Для проверки с соседним репозиторием карты выполните из Realtime в PowerShell
 
 ```powershell
-foreach ($test in 'draft','vision','world','encounters','rescue','survival','departures','spellrules','champions','goods','tactics') {
+foreach ($test in 'draft','vision','world','encounters','rescue','survival','departures','spellrules','champions','goods','tactics','commander','orders','director') {
     node "tests/$test.mjs"
     if ($LASTEXITCODE) { throw $test }
 }

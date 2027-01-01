@@ -21,7 +21,7 @@ const aimed=new Set(['bolt','wave','chain','cone','rain','crash','poison','drain
 const centered=new Set(['fan','challenge','quake','weaken'])
 const toggle=new Set(['burn','shot'])
 
-export function createChampions(roster){
+export function createChampions(roster,enabled=()=>true){
   const {skills,heroes,labels={},rules:r,spellRules:rules={}}=roster
   const states=new WeakMap(),summonBases=new WeakMap()
   // Shared trigger cooldowns and bodies belong to this match, never to the roster.
@@ -49,7 +49,7 @@ export function createChampions(roster){
   // previous one, and inaccessible learning events cannot grant free powers.
   function learned(h,id,n){
     const binding=rules.learn?.[id]
-    if(!binding?.kinds.includes(h.kind)||!binding.helpers[n-1])return false
+    if(!binding?.kinds.includes(h.kind)||!binding.helpers[n-1]||!enabled(id))return false
     h.helpers[id]=binding.helpers[n-1]
     return true
   }
@@ -92,7 +92,7 @@ export function createChampions(roster){
     h.points=Math.max(0,h.level-h.skills.reduce((n,s)=>n+(s.fixed?0:s.rank),0))
     h.buffs={};h.form=null;h.formReady=!!d.transform && h.level===r.maxLevel
     h.helpers={}
-    for(const s of h.skills)if(s.rank)learned(h,s.id,s.rank)
+    for(const s of h.skills)if(s.rank&&!s.fixed)learned(h,s.id,s.rank)
     h.idle=0;h.concealed=false;h.reviveIn=0
     states.delete(h)
   }
@@ -160,6 +160,11 @@ export function createChampions(roster){
   }
   function passives(h,group,b){
     const seen=new Map()
+    // The visible aura and its learned companion are separate abilities.
+    // A unit without the companion can only compete for the base effect.
+    function strongest(key,s,mods){
+      if(s.rank>(seen.get(key)?.rank??0))seen.set(key,{rank:s.rank,mods})
+    }
     for(const a of group){
       if(a!==h&&(!live(a)||!sameRoom(a,h)))continue
       for(const [id,helper] of Object.entries(a.helpers??{})){
@@ -170,16 +175,17 @@ export function createChampions(roster){
         if(!s.rank||!s.passive)continue
         const p=rank(s)
         if(op(s)==='aura'){
-          if(!p.hostile && dist(h,a)<=p.radius && s.rank>(seen.get(s.id)?.skill.rank??0))seen.set(s.id,{skill:s,owner:a})
+          if(p.hostile||!(dist(h,a)<=p.radius))continue
+          const rule=rules.learn?.[s.id]
+          if(rule?.property){
+            const {[rule.property]:value,...base}=p.mods
+            strongest(s.id,s,base)
+            if(a.helpers?.[s.id]===rule.helpers[s.rank-1])strongest(rule,s,{[rule.property]:value})
+          }else strongest(s.id,s,p.mods)
         }else if(a===h)add(b,p.mods)
       }
     }
-    for(const {skill:s,owner:a} of seen.values()){
-      const rule=rules.learn?.[s.id],mods=rank(s).mods
-      if(rule?.property&&a.helpers?.[s.id]!==rule.helpers[s.rank-1]){
-        const base={...mods};delete base[rule.property];add(b,base)
-      }else add(b,mods)
-    }
+    for(const {mods} of seen.values())add(b,mods)
   }
   function support(h,ctx,group,dt){
     if(!rules.summonAuras)return
@@ -524,7 +530,7 @@ export function createChampions(roster){
           const group=near(enemies(h,c),at,p.radius)
           if(group.some(x=>dist(x,at)<=p.trigger)){
             for(const x of group)hit(h,c,x,dist(x,at)<=p.inner?p.power:p.outer)
-            for(const k of d.detonation??['blast'])fx(c,k,at)
+              if(enabled(s.id))for(const k of d.detonation??['blast'])fx(c,k,at)
             return false
           }
         },Math.ceil((p.duration-p.delay)/.1),.1)
@@ -585,7 +591,7 @@ export function createChampions(roster){
         stun(e,p.stun);hit(h,ctx,e,p.power);point=e;cue='bolt';break
       case 'storm':{
         if(p.immune)buff(h,s.id,{immune:1},p.duration)
-        if(p.heal&&(!d.healer||h.kind===d.healer))later(h,p.delay,c=>{
+        if(p.heal&&enabled(s.id)&&(!d.healer||h.kind===d.healer))later(h,p.delay,c=>{
           const amount=rank(s).heal
           for(const a of near([...party(h,c),...c.summons??[]],h,p.radius)){
             if(a.structure||!sameRoom(h,a))continue

@@ -8,7 +8,7 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
   const ids=e.skills??map.types[e.kind]?.skills??[]
   e.traits=ids.filter(id=>rules[id]).map(id=>{
    const rule=rules[id],power=rule.powers?.[(e.ranks?.[id]??1)-1]??rule.power
-   return {...rule,id,power}
+   return {...rule,id,power,...rule.atRank?.[(e.ranks?.[id]??1)-1]}
   })
   e.casts=e.traits.filter(a=>a.cd).map((a,i)=>({a,at:Math.max(s.time,e.wait||0)+1+i*3}))
   e.ambient=e.traits.filter(a=>a.radius!=null&&!a.cd)
@@ -47,7 +47,7 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
      v.swift=s.time+1.05;v.haste=a.speed
      v.hp=Math.min(v.maxHp,v.hp+(a.regen||0))
     }
-    if(a.op==='spring')v.hp=Math.min(v.maxHp,v.hp+a.power)
+    if(a.op==='spring')v.hp=Math.min(v.maxHp,v.hp+(a.fraction?v.maxHp*a.fraction:a.power))
     if(a.op==='armor'){v.plated=s.time+1.05;v.plate=a.power}
     if(a.op==='drums'){v.inspired=s.time+1.05;v.bonus=a.power}
     if(a.op==='reflect'){v.spikes=s.time+1.05;v.returnRate=a.power}

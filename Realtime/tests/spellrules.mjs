@@ -194,11 +194,51 @@ for(const [kind,id,helpers] of [['Hblm','A00R',['AId5']],['Udre','A034',['A03E',
       assert.equal(ally.regen,initialRegen)
     }
   }
-  if(kind==='Hblm')assert.equal(h.armor,armor+250)
+  if(kind==='Hblm'){
+    for(let n=2;n<=4;n++)assert(isolated.learn(h,0))
+    assert.deepEqual(h.helpers,{A00R:'AId5'})
+    assert.equal(h.armor,armor+250)
+    const armorBefore=ally.armor
+    isolated.step(ally,ctx,.1)
+    assert.equal(ally.armor,armorBefore)
+  }
   if(kind==='H000'){
     const d=map.heroes[kind],raw=d.damage+(d.sides+1)*d.dice/2+h[d.primary]*map.rules.attackPerPoint
     assert.equal(h.damage,Math.round(raw*3.5))
   }
+}
+// A fixed skill does not fire the learned-skill event. A matching learned
+// skill on the second eligible hero does, even though its normal kit lacks it.
+{
+  const map=structuredClone(roster)
+  map.heroes.H009.learn=['A03Y']
+  map.heroes.Obla.learn=[]
+  map.heroes.Obla.fixed.push('A045')
+  const isolated=createChampions(map)
+  const init=kind=>isolated.init({kind,level:20,x:0,y:0})
+  const a=init('H009'),b=init('Obla')
+  assert(isolated.learn(a,0))
+  assert.deepEqual(a.helpers,{A03Y:'A03X'})
+  assert.deepEqual(b.helpers,{})
+}
+// A higher rank on a non-matching unit must not suppress a valid helper.
+{
+  const map=structuredClone(roster)
+  map.heroes.Hgam={...map.heroes.Obla,learn:['A045']}
+  const isolated=createChampions(map)
+  const init=kind=>isolated.init({kind,level:20,x:0,y:0})
+  const h=init('Hpal'),a=init('Obla'),b=init('Hgam')
+  const ctx={time:1,heroes:[h,a,b],enemies:[]}
+  assert(isolated.learn(a,a.skills.findIndex(s=>s.id==='A045')))
+  isolated.step(h,ctx,.1)
+  const buffed=h.damage
+  assert(isolated.learn(b,0));assert(isolated.learn(b,0))
+  assert.deepEqual(b.helpers,{})
+  isolated.step(h,ctx,.1)
+  assert.equal(h.damage,buffed)
+  a.x=201
+  isolated.step(h,ctx,.1)
+  assert(h.damage<buffed)
 }
 {
   const {heroes:[a,b,h],step,learn}=battle('H002','Obla','Hpal')

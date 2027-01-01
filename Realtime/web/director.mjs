@@ -9,7 +9,8 @@
  * tasks содержит after, необязательный every и rows, actions. Строки rows
  * выполняются по одной на срабатывание. start перечисляет начальные задачи.
  * signals сопоставляет входам списки действий. Каждое действие допускает when.
- * arm заменяет таймер, pause сохраняет остаток, stop отменяет. op:lanes
+ * arm заменяет таймер, parallel:true добавляет независимый срок разовой задачи.
+ * pause сохраняет остатки, stop отменяет все сроки одной задачи. op:lanes
  * обходит открытые линии, cycle обновляет состав, promote меняет ранг всех.
  * op:emit выдаёт данные события. Ссылки $mode.*, $row.*, $input.*, $flags.*,
  * $lane.*, $family.*, $rank.*, $humans, $closed разрешаются только для чтения.
@@ -80,7 +81,12 @@ export function createDirector(definition) {
     check(Array.isArray(actions), 'expected actions')
     for(const a of actions){
       switch(a.op){
-        case 'arm': case 'stop': case 'pause': case 'resume': taskList(a.tasks); break
+        case 'arm':
+          taskList(a.tasks)
+          if(own(a,'parallel'))check(typeof a.parallel==='boolean'&&
+            (!a.parallel||a.tasks.every(key=>!own(tasks[key],'every'))),'parallel requires one-shot tasks')
+          break
+        case 'stop': case 'pause': case 'resume': taskList(a.tasks); break
         case 'flag': check(own(flags,a.key),'undeclared flag'); break
         case 'promote': check(positiveInt(a.tier)&&a.tier<=ranks.length,'unknown tier'); break
         case 'cycle': case 'open': case 'close': case 'leave': break
@@ -106,9 +112,22 @@ export function createDirector(definition) {
   // Deadlines use integer milliseconds. Object key order breaks ties independently
   // of task rearming and survives round trips through a JSON snapshot.
   const order=Object.keys(tasks)
-  function arm(s,key){
+  function arm(s,key,parallel=false){
     const t=tasks[key],mode=s.tuning??modes[s.mode]
-    s.timers[key]={due:s.time+ms(read(t.after,{mode})),index:0}
+    const delay=ms(read(t.after,{mode})),clock=s.timers[key]
+    if(!parallel||!clock){
+      s.timers[key]={due:s.time+delay,index:0}
+      return
+    }
+    // Offsets from the earliest deadline survive pauses and JSON snapshots.
+    const remaining=clock.due===null?clock.remaining:clock.due-s.time
+    const first=Math.min(remaining,delay)
+    if(clock.due===null)clock.remaining=first
+    else clock.due=s.time+first
+    const queue=clock.queue??=[]
+    if(delay<remaining)for(let i=0;i<queue.length;i++)queue[i]+=remaining-delay
+    queue.push(Math.max(remaining,delay)-first)
+    queue.sort((a,b)=>a-b)
   }
   function createState({mode,slots,humans=slots}){
     check(own(modes,mode) && typeof mode==='string' && positiveInt(slots) && slots<=lanes.length &&
@@ -168,7 +187,7 @@ export function createDirector(definition) {
         default:
           for(const k of a.tasks){
             const clock=s.timers[k]
-            if(a.op==='arm') arm(s,k)
+            if(a.op==='arm') arm(s,k,a.parallel)
             if(a.op==='stop') delete s.timers[k]
             if(a.op==='pause'&&clock&&clock.due!==null){
               clock.remaining=clock.due-s.time; clock.due=null
@@ -218,6 +237,12 @@ export function createDirector(definition) {
       const t=tasks[key],clock=s.timers[key],index=clock.index++
       if(own(t,'every')&&(!t.rows||clock.index<t.rows.length)){
         clock.due+=ms(read(t.every,{mode:s.tuning??modes[s.mode]}))
+      }else if(clock.queue?.length){
+        const offset=clock.queue.shift()
+        clock.due+=offset
+        clock.index=0
+        for(let i=0;i<clock.queue.length;i++)clock.queue[i]-=offset
+        if(!clock.queue.length)delete clock.queue
       }else delete s.timers[key]
       run(s,t.actions,{index,row:t.rows?.[index]??null},out)
     }
