@@ -1,6 +1,7 @@
 // Replicate presentation only. Private simulation state, commands and paths never leave the host.
 import {cues} from './cues.mjs'
 import {validDraft} from './draft.mjs'
+import {createTowers} from './fortifications.mjs'
 import {visibleState,visionPacket,validVision} from './vision.mjs'
 const keys='id name kind x y hp maxHp mana maxMana level xp next points gold lumber score kills raids damage damageMin damageMax armor move range interval attack respawn moving facing auto room arena formReady form notice noticeAt noticeSeq benched index focus'.split(' ')
 const copy=(src,keys)=>Object.fromEntries(keys.map(k=>[k,src[k]]))
@@ -27,6 +28,7 @@ export function pack(s){
     (e.boss?1:0)+(e.structure?2:0)+(e.stun>0?4:e.slow>0?8:0)+(e.final?16:0)+(e.immortal?32:0)+
     (e.echo?64:0)+((e.tint||0)<<7),e.room,e.slot||0])}
  const size=()=>enc.encode(JSON.stringify({type:'state',state})).length
+ if(s.towers)state.towers=s.towers.map(t=>[t.id,t.hp,t.flash])
  if(s.draft)state.draft=structuredClone(s.draft)
  if(s.challenge)state.challenge=s.challenge
  if(s.musicCue&&s.time-s.musicCue.at<2)state.musicCue={...s.musicCue}
@@ -39,6 +41,20 @@ export function pack(s){
  }
  if(size()>65000)throw new RangeError('Превышен размер кадра')
  return state
+}
+// Only health and the last hit are dynamic. Keep positions, kinds and stats
+// tied to the local scenario, including slots already reduced to rubble.
+function readTowers(s,map){
+ const posts=createTowers(map)
+ if(!Array.isArray(s.towers)||s.towers.length!==posts.length)return null
+ for(const [i,t] of posts.entries()){
+  const row=s.towers[i]
+  if(!Array.isArray(row)||row.length!==3||row[0]!==t.id||
+     !finite(row[1],t.maxHp)||row[1]<0||
+     !(row[2]===-1||finite(row[2])&&row[2]>=0&&row[2]<=s.time))return null
+  t.hp=row[1];t.flash=row[2]
+ }
+ return posts
 }
 export function unpack(s,players,map,roster,goods){
  if(s?.musicCue!==undefined){
@@ -62,6 +78,18 @@ export function unpack(s,players,map,roster,goods){
    !list(s.notes,5,n=>n&&str(n.text,300)&&finite(n.at))||
    !list(s.fx,34,f=>xy(f)&&finite(f.tx)&&finite(f.ty)&&finite(f.at)&&Number.isSafeInteger(f.seq)&&str(f.key,18)&&Object.hasOwn(cues,f.key))||
    (s.event&&(!str(s.event.kind,24)||!finite(s.event.end))))return null
+ if(map.fortifications){
+  const towers=readTowers(s,map)
+  if(!towers)return null
+  s={...s,towers}
+ }else if(s.towers!==undefined)return null
+ for(const a of s.fx)if(a.key==='towerDown'||a.key==='guardShot'||a.key==='cannonShot'){
+  const t=s.towers?.find(p=>Math.round(p.x)===a.x&&Math.round(p.y)===a.y)
+  if(!t||a.at>s.time||!finite(a.tx,22000)||!finite(a.ty,22000))return null
+  if(a.key==='towerDown'){
+   if(t.hp>0||a.tx!==a.x||a.ty!==a.y)return null
+  }else if(a.key!==map.fortifications.types[t.kind].fx)return null
+ }
  const ids=new Set()
  if(!list(s.heroes,8,h=>{
   if(!xy(h)||!str(h.kind,12)||!Object.hasOwn(roster.heroes,h.kind)||!str(h.name,32)||!players.some(p=>p.id===h.id)||ids.has(h.id))return false

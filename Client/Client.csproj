@@ -7,7 +7,7 @@
     <AssemblyName>Asterwyld</AssemblyName>
     <ApplicationIcon>../Packaging/Asterwyld.ico</ApplicationIcon>
     <RootNamespace>Asterwyld</RootNamespace>
-    <BastionPackage>$(MSBuildProjectDirectory)/../Maps/StarfallBastion/0.5.0/map.zip</BastionPackage>
+    <BastionPackage>$(MSBuildProjectDirectory)/../Maps/StarfallBastion/0.5.1/map.zip</BastionPackage>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Online/Online.csproj" />
@@ -27,7 +27,7 @@
     <GetFileHash Files="$(BastionPackage)" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="MapHash"/>
     </GetFileHash>
-    <Error Condition="'$(MapHash)'!='FAD71FA4D4754213F1E7003EB3FCFBCB36032F805E4AA2D40A5049EEA768940D'"
+    <Error Condition="'$(MapHash)'!='CD2297AE9EEFE14FD9C9A567BB30C265C3368CB25379CD9CC1945429AF8219E3'"
            Text="Пакет Бастиона повреждён. Удалите $(BastionPackage) и повторите сборку."/>
   </Target>
 </Project>

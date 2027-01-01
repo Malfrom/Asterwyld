@@ -43,6 +43,7 @@ export function createVision(map,s,items){
    if(r>0&&lights.length<160)lights.push([Math.round(p.x),Math.round(p.y),Math.min(6000,r)])
   }
   add(s.core,cfg.core)
+  for(const a of s.towers||[])if(a.hp>0)add(a,a.sight)
   for(const a of s.heroes)if(a.hp>0&&!a.benched)add(a,cfg.hero+Math.max(0,(a.vision||0)-a.range))
   const extra=cfg.stages[s.stage]
   const elapsed=s.time+(map.encounters?.scene?.duration||0)-s.deadline

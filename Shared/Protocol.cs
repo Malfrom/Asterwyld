@@ -12,7 +12,7 @@ public record Game(string Id, string Title, int Minimum, string Rules, int Maxim
 public static class Catalog
 {
     public const int Limit = 8;
-    public const int Protocol = 6;
+    public const int Protocol = 7;
     // The zero-based position is command.Value on the wire. Match the bundled map's selectable order.
     public const string DefaultHero = "Hpal";
     public static IReadOnlyList<string> Heroes { get; } = Array.AsReadOnly<string>([

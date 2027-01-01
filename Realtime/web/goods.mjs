@@ -87,8 +87,8 @@ export function createGoods(goods){
     save(h,s)
     return {...r,message:'Золото +'+gold+' · Дерево +'+lumber}
   }
-  function kill(h,ctx,gold=0,lumber=0){
-    const n=h.goodsKills+1
+  // Campaign maps can tie milestones to the visible leaderboard count.
+  function kill(h,ctx,gold=0,lumber=0,n=h.goodsKills+1){
     const extra=ctx.noKillBonus?0:(income.killBonuses[n]??0)
     const result=reward(h,ctx,gold+extra,lumber)
     if(result.ok)h.goodsKills=n

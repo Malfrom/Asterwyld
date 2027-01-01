@@ -147,7 +147,7 @@ assert.equal(createOrders({}, {}, {}),null)
  for(let i=0;i<6;i++)c.step(.05)
  const elite=c.state.enemies.find(e=>e.kind==='Uear')
  assert.equal(elite.str,25*(level+2))
- assert.equal(elite.damage,7+elite.str*r.rules.attackPerPoint*m.difficulty.damageScale)
+ assert.equal(elite.damage,7+Math.floor(elite.str*r.rules.attackPerPoint))
  assert.equal(elite.move,r.rules.maxMove)
  for(const n of wave.data.ids){
   const u=c.state.enemies.find(e=>e.kind===m.fixed[n].kind)

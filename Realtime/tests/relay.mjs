@@ -96,11 +96,18 @@ try {
     const team = players.map(({id}, i) => ({id, kind: i === 1 ? selectable.at(-1) : "Hpal", name: String(i)}));
     const {state} = createCampaign(map, roster, goods, team, "normal");
     const ranges = s => s.heroes.map(h => [h.damageMin, h.damageMax]);
+    const towers = s => s.towers?.map(t => [t.id, t.kind, t.hp]);
+    if (map.fortifications) {
+      assert.equal(state.towers.length, map.fortifications.placements.length);
+      if (state.towers.length) state.towers[0].hp = 0;
+      if (state.towers.length > 1) state.towers[1].hp /= 2;
+    }
     assert(state.heroes.every(h => h.damageMax > h.damageMin));
     host.send({type: "state", state: pack(state)});
     for (const peer of players.slice(1)) {
       const received = unpack((await peer.expect("state")).state, team, map, roster, goods);
       assert.deepEqual(ranges(received), ranges(state));
+      assert.deepEqual(towers(received), towers(state));
     }
   }
 

@@ -1,5 +1,6 @@
 // The map owns the roster, rank curves, action parameters and unlock rules.
 // Delayed actions keep their own targets and only run on the simulation host.
+import {rollDice} from './combat.mjs'
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi))
 const live=a=>a?.hp>0 && !a.dead && !a.benched
 const sameRoom=(a,b)=>(a.room||0)===(b.room||0)
@@ -346,10 +347,8 @@ export function createChampions(roster,enabled=()=>true){
   }
   function weaponHit(h,ctx){
     if(!r.rollWeaponDice)return h.damage
-    const d=heroes[h.kind],st=state(h),random=ctx.random??Math.random
-    let power=st.power
-    for(let i=0;i<d.dice;i++)power+=1+Math.floor(random()*d.sides)
-    return Math.round(power*st.rate)
+    const d=heroes[h.kind],st=state(h)
+    return Math.round((st.power+rollDice(d.dice,d.sides,ctx.random))*st.rate)
   }
   function attack(h,ctx,e){
     if(!canAttack(h,ctx,e))return false
@@ -759,5 +758,5 @@ export function createChampions(roster,enabled=()=>true){
       if(t.count>0)st.timers.push(t)
     }
   }
-  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed,clearBodies,canAttack,effect,order,reset,pace}
+  return {init,stats,learn,level,transform,step,cast,attack,hurt,killed,clearBodies,canAttack,effect,order,reset,pace,debuffs}
 }

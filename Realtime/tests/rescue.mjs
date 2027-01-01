@@ -24,6 +24,8 @@ for(const mode of ['normal','extreme1']){
  const until=t=>{while(s.time<t&&s.phase==='fight')game.step(.05)}
  const attack=()=>s.enemies.push({id:9000,kind:'test',ambient:[],x:s.core.x,y:s.core.y,hp:1e6,maxHp:1e6,room:0,damage:100,attack:0,interval:3,range:300,regen:0,armor:0})
  s.heroes[0].benched=true
+ // This fixture starts after the defense line has fallen.
+ for(const t of s.towers)t.hp=0
  s.core.hp=s.core.maxHp*.30
  s.enemies=[]
  attack()
@@ -64,6 +66,7 @@ for(const mode of ['normal','extreme1']){
  s.enemies=[{id:9123,kind:'test',ambient:[],onHit:[],casts:[],x:s.core.x,y:s.core.y,
   hp:1e6,maxHp:1e6,room:0,damage:10000,attack:0,interval:1,range:300,regen:0,armor:0,move:300}]
  h.benched=true;s.core.hp=s.core.maxHp*.30
+ for(const t of s.towers)t.hp=0
  game.step(.05)
  const d=s.summons.find(a=>a.defender),foe=s.enemies[0]
  Object.assign(foe,{x:x+40,y,attack:0,damage:1000000})

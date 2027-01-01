@@ -1,8 +1,8 @@
 # Asterwyld
 
-## Тестовая ветка 0.8.0
+## Тестовая ветка 0.8.1
 
-Откройте **Мои карты → Бастион Зорепада → 0.5.0**. Начните поход, выберите правила набора и дважды нажмите карточку героя. В меню Esc доступны туман войны, направления атаки и музыкальные сигналы для отряда. После выхода гостя оставшиеся игроки продолжают бой. Для партии на 2–8 человек создайте комнату через интернет и передайте код друзьям. Всем нужна эта сборка с EOS и WebView2. Версии 0.1.0, 0.2.0, 0.3.0 и 0.4.0 остаются в библиотеке для одиночной игры. Ссылки на стабильный релиз ниже могут вести на предыдущую версию.
+Откройте **Мои карты → Бастион Зорепада → 0.5.1**. Начните поход, выберите правила набора и дважды нажмите карточку героя. В меню Esc доступны туман войны, направления атаки и музыкальные сигналы для отряда. После выхода гостя оставшиеся игроки продолжают бой. Для партии на 2–8 человек создайте комнату через интернет и передайте код друзьям. Всем нужна эта сборка с EOS и WebView2. Версии 0.1.0, 0.2.0, 0.3.0, 0.4.0 и 0.5.0 остаются в библиотеке для одиночной игры. Ссылки на стабильный релиз ниже могут вести на предыдущую версию.
 
 [Исходники карты](https://github.com/Malfrom/Asterwyld-Map-StarfallBastion/tree/feature/siege-eight) · [Механики и аудио](Realtime/README.md)
 
@@ -75,7 +75,7 @@ dotnet run --project Tests -c Release
 dotnet publish Client -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
 
-Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.8.0`.
+Автономная сборка появится в `dist/Asterwyld.exe`. Для сборки установщика нужны PowerShell, .NET Framework 4.8 и [NSIS 3.13](https://nsis.sourceforge.io/Download). Запустите `./Packaging/Build.ps1 -MakeNsis 'C:\путь\к\makensis.exe'`. Готовый файл находится в `dist/AsterwyldSetup.exe`. Перед выпуском синхронизируйте номер версии в Directory.Build.props, Packaging/Launcher.cs и Packaging/Setup.nsi. Опубликуйте оба файла в стабильном релизе с тегом вида `v0.8.1`.
 
 ## Экспериментальная поддержка Epic Online Services
 

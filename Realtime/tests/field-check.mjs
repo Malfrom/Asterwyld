@@ -50,4 +50,20 @@ assert(unpack(frame,players,map,r,g))
 const wave=map.director.tasks.raid.rows[0],unit=map.types[wave.unit],dice=map.combat.types[wave.unit]
 assert.deepEqual([unit.hp,unit.mana,unit.armor,unit.damage+dice.dice,unit.damage+dice.dice*dice.sides],[5000,300,10,451,454])
 assert.deepEqual([map.types.earc.gold,map.types.esen.gold],[90,120])
+// Run a real raid order and resolve the first hit against the hero. The
+// panel rounds armor, but mitigation uses the full 29.25 value.
+for(const [roll,raw] of [[0,451],[.99999,454]]){
+ const cfg=structuredClone(map)
+ cfg.director.start=['raid']
+ cfg.director.tasks.raid.after=.05
+ const game=createCampaign(cfg,r,g,players,'normal',{random:()=>roll})
+ game.step(.05)
+ const state=game.state,hero=state.heroes[0],raider=state.enemies.find(v=>v.kind===wave.unit)
+ state.enemies=[raider]
+ Object.assign(raider,{attack:0,x:hero.x-200,y:hero.y})
+ const before=hero.hp
+ game.step(.05)
+ assert.equal(hero.armor,29.25)
+ assert(Math.abs(before-hero.hp-raw*.5/(1+.06*29.25))<1e-8)
+}
 console.log('OK · solo checkpoints · hero, damage, gear, upgrades, wire, raid and bounties')

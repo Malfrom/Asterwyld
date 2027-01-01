@@ -169,7 +169,10 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
       const u=spawn(kind,{x:e.x+Math.cos(i*Math.PI)*180,y:e.y+Math.sin(i*Math.PI)*180},
        {room:e.room,owner:e.owner,anchored:e.anchored,expires:s.time+a.duration,master:e.id,gold:0})
       // Raised copies cannot recursively create further copies.
-      u.casts=[];if(!a.kind){u.hp=u.maxHp=Math.ceil(e.maxHp*.25);u.damage=e.damage*.4}
+      u.casts=[];if(!a.kind){
+       u.hp=u.maxHp=Math.ceil(e.maxHp*.25);u.damage=e.damage*.4
+       u.diceMean=e.diceMean;u.diceScale=(e.diceScale??1)*.4
+      }
      }
      fx('portal',e.x,e.y);break
     case 'impact':
@@ -192,8 +195,11 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
   }
   return false
  }
+ function attackPower(e,damage){
+  return damage*(e.rage>s.time?1+e.fury:1)*(e.inspired>s.time?1+e.bonus:1)
+ }
  function strike(e,h,damage){
-  let n=damage*(e.rage>s.time?1+e.fury:1)*(e.inspired>s.time?1+e.bonus:1),leech=0
+  let n=attackPower(e,damage),leech=0
   for(const a of e.onHit){
    if(a.op==='critical'&&random()<a.chance)n*=a.power
    if(a.op==='bash'&&random()<a.chance)n+=a.power
@@ -206,5 +212,5 @@ export function createTactics(map,s,{spawn,hurt,fx,effect,random=Math.random}){
   hurt(h,e,n,'attack')
   if(leech&&live(e))e.hp=Math.min(e.maxHp,e.hp+Math.max(0,old-h.hp)*leech)
  }
- return {init,field,cast,tick,strike}
+ return {init,field,cast,tick,strike,attackPower}
 }

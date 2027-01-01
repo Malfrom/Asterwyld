@@ -47,7 +47,7 @@ export function createEncounters(map,s,{D,reg,place,spawn,landmark,signal,stage,
  function clear(){
   if(!empty()){clearCheck.at=s.time+keep.poll;return}
   const h=actor(clearCheck.id)
-  if(!h.departed)h.score+=keep.score
+  if(h&&!h.departed)h.score+=keep.score
   clearCheck=null
   signal('keepCleared');unlock([keep.gate]);s.completed.push(2);stage('westEntry')
  }

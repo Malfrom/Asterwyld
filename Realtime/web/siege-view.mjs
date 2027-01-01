@@ -24,6 +24,57 @@ function gem(c,x,y,r,tint){
  poly(c,[x,y-r,x-r*.55,y,x,y+r],'#ffffff55')
  poly(c,[x,y,x+r*.55,y,x,y+r],'#0b172c55')
 }
+// A pair of adjacent posts is only 128 world units apart (30 px at default zoom).
+// Keep the roof, cannon and health strip inside one cell at every camera scale.
+function fort(c,p,x,y,scale,angle,time,cannon){
+ const ink='#0b1824',brass='#efbd76',hp=p.hp/p.maxHp
+ c.save();c.translate(x,y);c.scale(scale,scale);c.lineJoin='round'
+ pool(c,1,1,19,'#030913ed')
+ poly(c,[-12,2,-8,-5,8,-5,12,2,7,6,-7,6],'#263341',ink)
+ if(hp<=0){
+  poly(c,[-11,1,-9,-6,-5,-4,-3,-9,2,-5,3,-1,9,-4,10,2,4,4,-4,3],'#464956',ink)
+  poly(c,[-9,-6,-5,-4,-3,-9,-4,-1],'#968570')
+  poly(c,[2,-1,6,-4,11,-2,7,0],'#777b85')
+  if(cannon){
+   poly(c,[-4,-3,8,-9,10,-4,-2,2],'#695444',ink)
+   circle(c,9,-6,2.7,ink,'#af8960')
+  }else poly(c,[-10,1,-1,-5,-4,3],'#347776','#789593')
+  pool(c,-1,0,6,'#ef5d2780');circle(c,-1,0,1,'#ffb35e')
+  c.restore();return
+ }
+ poly(c,[-10,1,-8,-9,8,-9,10,1,6,4,-6,4],'#38475e','#a6b0ae')
+ poly(c,[-9,1,-8,-8,-3,-6,-4,3],'#728491')
+ poly(c,[9,1,8,-8,3,-6,4,3],'#1b2b40')
+ if(cannon){
+  poly(c,[-12,-5,-7,-13,7,-13,12,-5,6,0,-6,0],'#77462b',brass)
+  circle(c,0,-6,7,'#222c39',ink)
+  circle(c,0,-6,5,'#bd7040',brass)
+  c.save();c.translate(0,-6);c.rotate(angle)
+  poly(c,[-2,-4,10,-3,10,3,-2,4],'#965730',ink)
+  poly(c,[-2,-3,9,-2,8,0,-2,-1],brass)
+  c.fillStyle='#ffcd89';c.fillRect(6,-4,3,8)
+  poly(c,[9,-4,12,-3,12,3,9,4],ink,brass)
+  c.restore()
+ }else{
+  poly(c,[-10,-10,10,-10,9,-5,0,-3,-9,-5],'#1a2c39',brass)
+  for(const u of [-5,0,5]){
+   c.fillStyle='#fff5bd';c.fillRect(u-1,-9,2,3)
+  }
+  poly(c,[-12,-9,0,-18,12,-9,0,-7],'#186273',ink)
+  poly(c,[-12,-9,0,-18,-3,-9],'#70eed8')
+  poly(c,[-3,-9,0,-18,3,-9,0,-7],'#35b8b2')
+  gem(c,0,-1,3,'#60fff1')
+ }
+ if(hp<.35)pool(c,-6,-3,9,'#fe6a33cd')
+ const hit=time-p.flash
+ if(hit>=0&&hit<.23){
+  c.globalAlpha=1-hit/.23;pool(c,0,-4,17,'#fff6dc');c.globalAlpha=1
+ }
+ c.fillStyle=ink;c.fillRect(-11,6,22,4)
+ c.fillStyle=hp<.35?'#ff7854':hp<.7?'#ffc664':'#7ef0c8'
+ c.fillRect(-10,7,20*hp,2)
+ c.restore()
+}
 function land(map){
  const a=document.createElement('canvas'),s=25
  const W=map.terrain[0].length,H=map.terrain.length
@@ -188,9 +239,18 @@ export function createView(canvas,mini,map,roster,goods){
   }
   for(const a of s.drops){pool(c,px(a.x),py(a.y),23,'#ffd663a8');gem(c,px(a.x),py(a.y),9,'#ffb62e')}
   const bx=px(s.core.x),by=py(s.core.y)
-  tower(bx,by,65,'#65ead7',t)
-  if(s.core.shield)ring(bx,by,93,'#73bcff',t)
-  bar(bx,by-118,110,s.core.hp/s.core.maxHp,'#75e4c1')
+  const posts=s.towers?.length,unit=cam.zoom/.235
+  tower(bx,by,posts?44*unit:65,'#65ead7',t)
+  if(s.core.shield)ring(bx,by,posts?58*unit:93,'#73bcff',t)
+  bar(bx,by+(posts?32*unit:-118),posts?84*unit:110,s.core.hp/s.core.maxHp,'#75e4c1')
+  for(const p of s.towers||[]){
+   const x=px(p.x),y=py(p.y)
+   if(x<-40||x>1320||y<-40||y>760)continue
+   const cannon=map.fortifications.types[p.kind].fx==='cannonShot'
+   const shot=cannon&&s.fx.findLast(a=>a.key==='cannonShot'&&a.x===p.x&&a.y===p.y)
+   const aim=shot?Math.atan2(py(shot.ty)-14-y+6*unit,px(shot.tx)-x):Math.atan2(y-by,x-bx)
+   fort(c,p,x,y,unit,aim,s.time,cannon)
+  }
   const captions=[]
   for(const e of s.enemies){
    const x=px(e.x),y=py(e.y)
@@ -253,6 +313,30 @@ export function createView(canvas,mini,map,roster,goods){
   for(const a of s.fx){
    const f=clamp((s.time-a.at)/.6,0,1),x=px(a.x),y=py(a.y)-14,X=px(a.tx),Y=py(a.ty)-14
    c.save();c.globalAlpha=1-f
+   if(a.key==='towerDown'){
+    const cy=py(a.y)
+    pool(c,x,cy,32*unit,'#ffb060')
+    for(let i=0;i<9;i++){
+     const angle=i*tau/9,r=(6+f*(18+hash(i)*20))*unit
+     circle(c,x+Math.cos(angle)*r,cy+Math.sin(angle)*r-42*unit*f*(1-f),2*unit,i%2?'#ffcd72':'#cabba9')
+    }
+    c.restore();continue
+   }
+   if(a.key==='guardShot'||a.key==='cannonShot'){
+    const heavy=a.key==='cannonShot',color=heavy?'#ffab54':'#77fff1'
+    const cy=py(a.y)-6*unit,u=Math.min(1,f*(heavy?2.4:4))
+    const xAt=k=>x+(X-x)*k,yAt=k=>cy+(Y-cy)*k-(heavy?100*unit*k*(1-k):0)
+    if(u<1){
+     const tail=Math.max(0,u-.22)
+     c.strokeStyle=color;c.lineWidth=heavy?3:1.5
+     c.beginPath();c.moveTo(xAt(tail),yAt(tail));c.lineTo(xAt(u),yAt(u));c.stroke()
+     circle(c,xAt(u),yAt(u),heavy?4:2,heavy?'#412d26':'#ffffff',color)
+    }else{
+     pool(c,X,Y,(heavy?39:19)*unit,color)
+     if(heavy)circle(c,X,Y,42*f*unit,null,color,2)
+    }
+    c.restore();continue
+   }
    const color=({freeze:'#b4faff',heal:'#85fdaa',level:'#fff296',portal:'#bc82ff',warn:'#ffb061',quake:'#ff474f',enemy:'#ff6465',heavy:'#ff984f'})[a.key]||'#ffebaf'
    if(Math.hypot(X-x,Y-y)>0){
     c.strokeStyle=color;c.lineWidth=a.key==='sword'?6:2

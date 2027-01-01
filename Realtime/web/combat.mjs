@@ -1,5 +1,13 @@
 // The scenario supplies damage tables and progression curves. Old maps use
 // their original rules if they don't provide a combat profile.
+export function rollDice(dice,sides,random=Math.random){
+ if(!dice)return 0
+ if(!Number.isInteger(dice)||dice<0||dice>100||!Number.isSafeInteger(sides)||sides<1)
+  throw TypeError('Неверное число костей или граней')
+ let total=0
+ for(let i=0;i<dice;i++)total+=1+Math.floor(random()*sides)
+ return total
+}
 export function extend(curve,length){
  const v=curve.values.slice()
  while(v.length<length)v.push(curve.a*v.at(-1)+curve.b*(v.length+1)+curve.c)
@@ -9,6 +17,24 @@ export function createCombat(config,cap){
  if(!config)return null
  const {damage,types,armor,experience:xp}=config
  const profile=u=>types[u?.kind]??{}
+ // Keep a nominal mean for effects which copy a unit's power. Only roll
+ // once on impact, after any changes to the weapon's flat attack bonus.
+ function arm(u,unit,attrs,perPoint){
+  const p=profile(u)
+  if(p.unarmed){u.damage=0;return}
+  if(attrs.damage!=null){u.damage=attrs.damage;return}
+  const bonus=p.primary&&Number.isFinite(u[p.primary])?u[p.primary]*perPoint:attrs.extraDamage??0
+  u.damage=unit.damage+Math.floor(bonus)
+  if(p.dice&&p.sides){
+   u.diceMean=p.dice*(p.sides+1)/2
+   u.damage+=u.diceMean
+  }
+ }
+ function strike(u,random){
+  if(!config.nativeWeapons||!u.diceMean)return u.damage
+  const p=profile(u)
+  return u.damage+(rollDice(p.dice,p.sides,random)-u.diceMean)*(u.diceScale??1)
+ }
  const armorFactor=n=>n>=0?1/(1+armor*n):2-(1-armor)**(-n)
  function multiplier(source,target,channel,defense=target.armor||0){
   const spell=channel==='spell'
@@ -43,5 +69,5 @@ export function createCombat(config,cap){
   if(distance<.01)e.returning=false
   return !!e.returning
  }
- return {profile,armorFactor,multiplier,grant,returnToPost,cost:level=>costs[level-1],...config}
+ return {profile,armorFactor,multiplier,grant,returnToPost,arm,strike,cost:level=>costs[level-1],...config}
 }

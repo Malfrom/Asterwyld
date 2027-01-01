@@ -171,10 +171,10 @@ const receive=(s,players)=>unpack(s,players,map,roster,goods)
   const flying=s.enemies.filter(e=>e.kind==='nrdr')
   assert.equal(flying.length,2*(Math.min(12,level+1)-1))
   const t=m.types.nrdr
-  const damage=Math.min(t.damage,m.difficulty.damageCap+t.damage*m.difficulty.damageScale)
+  // Difficulty changes the scripted count, not the unit's weapon.
   const {dice,sides}=m.combat.types.nrdr
   assert.deepEqual([dice,sides],[1,6])
-  assert(Math.abs(flying[0].damage-(damage*(1+level*.18)+3.5))<1e-6)
+  assert.equal(flying[0].damage,t.damage+3.5)
   const wire=frame(s)
   assert.equal(receive(wire,players).challenge,level)
   wire.challenge=1000;assert.equal(receive(wire,players),null)

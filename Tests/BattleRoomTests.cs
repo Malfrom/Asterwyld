@@ -105,7 +105,7 @@ internal static class BattleRoomTests
     private static void PersistentBattle()
     {
         var clock = new TestClock();
-        var rooms = new Rooms(clock, allowBastion: true, bastionVersion: "0.5.0");
+        var rooms = new Rooms(clock, allowBastion: true, bastionVersion: "0.5.1");
         var owner = rooms.Enter(new("Ведущий", null, "bastion", Catalog.Protocol));
         Welcome Join(string name) => rooms.Enter(new(name, owner.Board.Code, "", Catalog.Protocol));
         Board Poll(Welcome who) => rooms.Execute(who.Token, new("poll", 0))!;

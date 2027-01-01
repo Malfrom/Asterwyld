@@ -11,6 +11,8 @@ import {createChampions} from './champions.mjs'
 import {createGoods} from './goods.mjs'
 import {createTactics} from './tactics.mjs'
 import {createCombat} from './combat.mjs'
+import {createRewards} from './rewards.mjs'
+import {createFortifications} from './fortifications.mjs'
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -89,10 +91,17 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    range:options.range||440,interval:options.interval||1.1,stationary:!!options.stationary,
    splash:options.splash||0,splashRate:options.splashRate??1,targets:options.targets||1,slow:options.slow||0})
  }
- const tactics=createTactics(map,s,{spawn,hurt,fx,effect:(e,id)=>champ.effect?.(ctx,e,id)})
+ const tactics=createTactics(map,s,{spawn,hurt,fx,random:options.random,effect:(e,id)=>champ.effect?.(ctx,e,id)})
  const seen=e=>canSee(s,e)
  const ctx={get heroes(){return schedule.humans===s.heroes.length?s.heroes:s.heroes.filter(h=>!h.departed)},get enemies(){return s.vision?s.enemies.filter(seen):s.enemies},get summons(){return s.summons},core:base,pass:nav.pass,get time(){return s.time},hit,fx,summon,level,stats:champ.stats,home}
  ctx.combat=combat
+ ctx.random=options.random
+ const rewards=createRewards(map,s,{items,ctx,combat,level,random:options.random})
+ const forts=createFortifications(map,s,{combat,fx,random:options.random,hit:(tower,e,amount)=>{
+  const mods=champ.debuffs(e,ctx)
+  hit(tower,e,amount*(1+(mods.expose??0)),true,'attack',mods.shred??0,tower)
+ }})
+ if(forts)for(const t of s.towers)t.defender=true
  const patrolAI=createPatrol(map.patrol,s,{reg,champ,ctx,roster,move,hurt,goods,tactics:map.tactics,spawn,items,place,heal})
  const rescue=createRescue(map.rescue,s,{reg,champ,ctx,roster,schedule,note,move,goods,tactics:map.tactics})
  const commander=createCommander(map,s,{goods,stats:roster.rules,hurt,fx,difficulty:()=>D})
@@ -150,7 +159,10 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
    e.mechanical=type.mechanical;e.hero=type.hero
    if(combat.guard&&!e.structure&&(e.regional||e.owner===map.dropsFromNeutral))e.postOrigin={x:e.x,y:e.y}
    e.move=clamp(attrs.move??t.move,combat.minMove,combat.maxMove)
-   if(attrs.damage==null&&(e.damage>0||type.hero))e.damage+=type.dice*(type.sides+1)/2
+   if(combat.nativeWeapons){
+    combat.arm(e,t,attrs,roster.rules.attackPerPoint)
+    if(attrs.pulse==null)e.pulse=null
+   }else if(attrs.damage==null&&(e.damage>0||type.hero))e.damage+=type.dice*(type.sides+1)/2
   }
   tactics.init(e)
   s.enemies.push(e)
@@ -165,7 +177,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
  function openLane(l){
   for(const id of [...l.towers,l.source]){
    const n=Number(id.slice(1))
-   landmark(n,{link:id,range:map.difficulty.attackDistance,damage:id===l.source?0:250})
+   landmark(n,combat?.nativeWeapons?{link:id}:{link:id,range:map.difficulty.attackDistance,damage:id===l.source?0:250})
   }
  }
  for(const lane of map.director.lanes.slice(0,players.length))openLane(lane)
@@ -184,7 +196,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   damage*=1-(e.resist||0)
   let armor=e.armor+(e.plated>s.time?e.plate:0)+(e.protection>s.time?e.guard:0)+(e.bannerUntil>s.time?e.bannerArmor:0)
   if(e.final&&!encounters)armor+=s.enemies.filter(v=>v.post&&alive(v)).length*5
-  const factor=combat?.multiplier(fromBase?base:source,e,channel,armor-shred)??(armor>=0?1/(1+.06*armor):2-.94**-armor)
+  const factor=combat?.multiplier(fromBase&&!h.defender?base:source,e,channel,armor-shred)??(armor>=0?1/(1+.06*armor):2-.94**-armor)
   if(!factor||damage<=0)return
   const amount=Math.max(1,Math.round(damage*factor))
   const reflected=!fromBase&&e.spikes>s.time?Math.min(e.hp,amount)*e.returnRate:0
@@ -205,26 +217,9 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(e.dead)return
   e.dead=true
   const rules=map.encounters
-  const counted=!rules||(!e.train&&rules.hostile.includes(e.owner))
-  const raid=rules?e.owner===rules.raid&&!s.completed.includes(1):e.owner===10
-  if(counted&&!h.defender)h.kills++
-  if(raid&&!h.defender)h.raids++
-  if(!rules)h.score+=e.boss?500:e.level||1
   fx(e.structure?'shatter':'death',e.x,e.y)
-  champ.killed(h,e,ctx)
-  if(!h.defender){
-   if(counted)items.kill(h,ctx,e.gold||0,e.train?map.training.reward:0)
-   else items.reward(h,ctx,e.gold||0,e.train?map.training.reward:0)
-  }
-  const shares=combat?combat.grant(e,s.heroes):s.heroes.filter(a=>alive(a)&&a.level<cfg.maxLevel&&(a===h||(a.room||0)===e.room&&beside(a,e,2000))).map(a=>[a,Math.max(1,Math.round((5*e.level+5)*.21))])
-  for(const [a,amount] of shares){
-   const credit=amount+(a.pendingXp??0)
-   a.xp+=Math.floor(credit+1e-9);a.pendingXp=credit-Math.floor(credit+1e-9)
-   while(a.xp>=a.next&&a.level<cfg.maxLevel){
-    const was=a.level;a.xp-=a.next;level(a);a.next=combat?.cost(a.level)??cfg.startingXp+20*(a.level-1)
-    if(a.level===was)break
-   }
-  }
+  champ.killed(h.defender?null:h,e,ctx)
+  const {counted,raid}=rewards.grant(h,e)
   if(e.link){
    signal('destroy',{id:e.link})
    s.lanes=schedule.lanes.filter(l=>l.open).length
@@ -615,19 +610,23 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
     for(const a of s.heroes)if(can(a)&&beside(e,a,535))hurt(a,e,e.damage*1.35*(e.power||1))
    }
   }
-  const p=h||(!e.room&&!e.anchored?(typeof e.target==='string'?s.heroes.find(a=>a.id===e.target&&can(a)):null)??(e.target===38?reg(38):base):null)
+  const tower=!h&&forts?.target(e)
+  const p=h||tower||(!e.room&&!e.anchored?(typeof e.target==='string'?s.heroes.find(a=>a.id===e.target&&can(a)):null)??(e.target===38?reg(38):base):null)
   if(!p)return
   e.attack=Math.max(0,e.attack-dt*pace.attack)
-  if(!beside(e,p,e.range+(p===base?170:0))){
+  if(!beside(e,p,e.range+(p===base?170:tower?tower.radius:0))){
    if(!e.structure&&(!e.anchored||h))move(e,p,(e.marchUntil>s.time?e.marchSpeed:e.move)*dt*pace.move)
    return
   }
-  if(e.disarmedUntil>s.time||e.attack>0||!e.damage||(!h&&p!==base))return
+  if(e.disarmedUntil>s.time||e.attack>0||!e.damage||(!h&&!tower&&p!==base))return
   e.attack=e.interval
   fx(e.boss?'heavy':'enemy',e.x,e.y,p.x,p.y)
-  if(h)tactics.strike(e,h,e.damage*(e.power||1))
+  const raw=combat?.strike(e,options.random)??e.damage
+  if(h){tactics.strike(e,h,raw*(e.power||1));return}
+  const amount=combat?.nativeWeapons?tactics.attackPower(e,raw*(e.power||1))*Math.max(0,1-(champ.debuffs(e,ctx).weak??0)):raw
+  if(tower)forts.hurt(tower,amount,e)
   else if(base.shield<=0){
-   base.hp=Math.max(0,base.hp-e.damage*(combat?.multiplier(e,base,'attack')??(base.garrison?cfg.garrisonDamage:1)))
+   base.hp=Math.max(0,base.hp-amount*(combat?.multiplier(e,base,'attack')??(base.garrison?cfg.garrisonDamage:1)))
    fx('core',base.x,base.y)
    if(base.hp<=0){stage('lost');return}
    if(rescue)rescue.start()
@@ -664,6 +663,7 @@ export function createCampaign(map,roster,goods,players,mode=Object.keys(map.dir
   if(alive(e))champ.attack(h,ctx,e)
  }
  function allies(dt){
+  if(forts){forts.step(dt);return}
   base.attack-=dt
   if(base.garrison && !(base.pulse>0)){
    const enemies=s.enemies.filter(e=>!e.room&&alive(e)&&beside(e,base,2200))

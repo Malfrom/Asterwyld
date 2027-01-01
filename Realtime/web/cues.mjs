@@ -129,3 +129,9 @@ export const cues = {
     80400
   ]
 }
+// Aliases share existing samples. Enumerating the bank still lists each WAV slice once.
+Object.defineProperties(cues,{
+  guardShot:{value:cues.bow},
+  cannonShot:{value:cues.heavy},
+  towerDown:{value:cues.shatter}
+})
