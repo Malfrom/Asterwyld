@@ -3,9 +3,9 @@ using System.Text.Json;
 
 namespace Asterwyld;
 
-public record MapOffer(string Title, int Bytes, string Digest, string? Version = null);
+public record MapOffer(string Title, int Bytes, string Digest, string? Version = null, int MusicBytes = 0);
 
-public sealed class MapTransfer
+public sealed class MapTransfer(Func<AdventureMap,Task<byte[]>>? loadTrack = null)
 {
     private static readonly JsonSerializerOptions Format = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private AdventureMap? saved;
@@ -21,7 +21,7 @@ public sealed class MapTransfer
     private static MapOffer Describe(AdventureMap map)
     {
         var bytes = Encode(map);
-        return new(map.Title, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), map.Version);
+        return new(map.Title, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), map.Version, map.Track?.Bytes ?? 0);
     }
 
     // Before approval only a bounded description is sent. No file paths travel over the network.
@@ -46,6 +46,7 @@ public sealed class MapTransfer
         {
             if (board.Offer is not { Title.Length: >= 1 and <= 60, Bytes: > 0 and <= AdventureMap.MaxBytes,
                 Digest.Length: 64 } offer || !offer.Digest.All(char.IsAsciiHexDigit) ||
+                offer.MusicBytes is < 0 or > MapTrack.MaxBytes ||
                 (offer.Version != null && !AdventureMap.ValidVersion(offer.Version)) ||
                 offer.Title.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
                 throw new InvalidDataException();
@@ -57,7 +58,15 @@ public sealed class MapTransfer
                     download.Game != "adventure") throw new InvalidDataException();
                 AdventureMap.ValidateBoard(download);
                 if (Describe(download.Map) != offer) throw new InvalidDataException();
-                saved = download.Map;
+                var level = download.Map;
+                if (level.Track is { } track)
+                {
+                    if (loadTrack == null) throw new InvalidDataException("Нет загрузчика музыки.");
+                    var data = await loadTrack(level);
+                    track.Verify(data);
+                    level = level with { AudioData = data };
+                }
+                saved = level;
                 accepted = offer;
                 board = download;
             }

@@ -39,12 +39,34 @@ public partial class MainWindow
             return MessageBox.Show(this,
                 $"Ведущий предлагает карту «{offer.Title}» ({offer.Bytes} байт).\n" +
                 $"{RevisionLabel(offer.Version, offer.Digest)}\n\n" +
+                (offer.MusicBytes == 0 ? "" : $"Музыка карты ({offer.MusicBytes / 1048576.0:F2} МиБ) будет взята из библиотеки или загружена с GitHub.\n\n") +
                 "Загружайте карты только от тех, кому доверяете. Карта содержит поле и правила. " +
                 "Она останется в памяти до выхода. Сохранить файл можно отдельно.\n\n" +
                 "Загрузить карту? При отказе вы выйдете из комнаты.", "Пользовательская карта",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
         finally { confirming = false; }
+    }
+
+    private async Task<byte[]> GuestMusic(AdventureMap map)
+    {
+        var session = generation;
+        try
+        {
+            var local = library.LoadTrack(map);
+            if (local != null) return local;
+            Notice.Text = "Загружаем музыку карты с GitHub…";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var data = await MapReleases.GuestTrack(map,timeout.Token);
+            if (generation != session) throw new OperationCanceledException();
+            Notice.Text = "";
+            return data;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or
+            UnauthorizedAccessException or JsonException or OperationCanceledException or RuleError)
+        {
+            throw new RuleError("Не удалось получить музыку этой версии. Проверьте доступ к GitHub или импортируйте карту с music.wav вручную.",403);
+        }
     }
 
     private async Task<Board?> Send(Command cmd)

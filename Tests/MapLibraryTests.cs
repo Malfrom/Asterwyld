@@ -37,7 +37,14 @@ internal static class MapLibraryTests
                 revision.Verify(payload);
                 if (project.Kind == "adventure")
                 {
-                    Check(revision.Read(project, payload).Version == revision.Version, "Git version and title match");
+                    var level = revision.Read(project, payload);
+                    Check(level.Version == revision.Version, "Git version and title match");
+                    if (level.Track is { } track)
+                    {
+                        var wav = File.ReadAllBytes(Path.Combine(catalog,project.Id,revision.Version,"music.wav"));
+                        track.Verify(wav);
+                        Check(track == revision.Track && track.Project == project.Id, "music belongs to this Git revision");
+                    }
                     try { (revision with { Version = "99.99.99" }).Read(project, payload); throw new Exception("version mismatch"); }
                     catch (RuleError) { Check(true, "Git version mismatch rejected"); }
                 }
@@ -61,6 +68,37 @@ internal static class MapLibraryTests
             var library = new MapLibrary(root);
             Check(library.List().Count == 0, "new library");
             var map = new AdventureMap(1, "../Шахта", ["S*E", "...", "..."], 1, 5, 0);
+            var wavData = MapTrack.Wave(new byte[128000]);
+            var musical = map with { Version = "2.0.0", Track = MapTrack.Describe("Test", wavData), AudioData = wavData };
+            Check(MapTransfer.Encode(musical).Length < 1000 && AdventureMap.Parse(MapTransfer.Encode(musical)).AudioData == null,
+                "audio bytes stay out of JSON");
+            void BadTrack(Action test, string label)
+            {
+                try { test(); throw new Exception(label); }
+                catch (RuleError) { Check(true,label); }
+            }
+            BadTrack(() => library.Import(musical with {AudioData=null}),"no partial install without music");
+            BadTrack(() => library.Import(musical with {Track=musical.Track with {Project="../x"}}),"reject music path");
+            BadTrack(() => library.Import(musical with {AudioData=new byte[wavData.Length]}),"reject damaged soundtrack");
+            BadTrack(() => MapTrack.Describe("Test",new byte[wavData.Length]),"reject malformed WAV with matching hash");
+            var withSong = library.Import(musical);
+            var sibling = library.Import(musical with { Version="2.1.0" });
+            Check(new MapLibrary(root).LoadTrack(withSong.Map)!.SequenceEqual(wavData), "offline music after reopening");
+            var export = library.ExportWithTrack(withSong.Map,temp.FullName);
+            Check(File.ReadAllBytes(Path.Combine(export,"music.wav")).SequenceEqual(wavData) &&
+                AdventureMap.Parse(File.ReadAllBytes(Path.Combine(export,"level.asterwyld"))).Track == musical.Track,
+                "export map and music together");
+            BadTrack(() => library.ExportWithTrack(withSong.Map,temp.FullName),"export does not overwrite existing music");
+            var audioFile = Path.Combine(withSong.DirectoryPath,"music.wav");
+            var changedSong = wavData.ToArray();
+            changedSong[^1] = 100;
+            File.WriteAllBytes(audioFile,changedSong);
+            Reject(() => library.Delete(withSong, _ => throw new Exception("changed music deleted")), "protect changed music");
+            File.WriteAllBytes(audioFile,wavData);
+            library.Delete(withSong, path => Directory.Move(path,Path.Combine(temp.FullName,"music-bin")));
+            Check(File.Exists(Path.Combine(temp.FullName,"music-bin","music.wav")) &&
+                library.LoadTrack(sibling.Map)!.SequenceEqual(wavData), "delete music only for selected version");
+            library.Delete(sibling, path => Directory.Move(path,Path.Combine(temp.FullName,"other-bin")));
             var original = Path.Combine(temp.FullName, "source.asterwyld");
             File.WriteAllBytes(original, MapTransfer.Encode(map));
             var entry = library.Import(map);

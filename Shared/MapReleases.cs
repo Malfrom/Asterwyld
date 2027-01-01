@@ -8,7 +8,7 @@ public sealed record MapProject(string Id, string Title, string Kind)
 {
     public bool CanDownload => Kind == "adventure";
 }
-public sealed record MapRelease(string Version, int Bytes, string Sha256)
+public sealed record MapRelease(string Version, int Bytes, string Sha256, MapTrack? Track = null)
 {
     public string File(MapProject project) => $"{project.Id}/{Version}/" +
         (project.Kind == "adventure" ? "level.asterwyld" : "map.zip");
@@ -24,7 +24,8 @@ public sealed record MapRelease(string Version, int Bytes, string Sha256)
     {
         Verify(data);
         var map = AdventureMap.Parse(data);
-        if (map.Version != Version || map.Title != project.Title || project.Kind != "adventure")
+        if (map.Version != Version || map.Title != project.Title || project.Kind != "adventure" ||
+            map.Track != Track || (Track != null && Track.Project != project.Id))
             throw new RuleError("Название или версия карты не совпадают с каталогом.");
         return map;
     }
@@ -54,7 +55,7 @@ public static class MapReleases
         DefaultRequestHeaders = { { "User-Agent", "Asterwyld-Maps" } }
     };
 
-    private static bool ValidId(string? id) => id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z");
+    public static bool ValidId(string? id) => id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z");
 
     public static MapProject[] Catalog(byte[] data)
     {
@@ -71,7 +72,8 @@ public static class MapReleases
         var list = JsonSerializer.Deserialize<MapRelease[]>(data, Options);
         int limit = project.Kind == "adventure" ? AdventureMap.MaxBytes : 16 * 1024 * 1024;
         if (list == null || list.Length == 0 || list.Any(r => r == null || !AdventureMap.ValidVersion(r.Version) ||
-            r.Bytes <= 0 || r.Bytes > limit || r.Sha256 is not { Length: 64 } || !r.Sha256.All(char.IsAsciiHexDigit)) ||
+            r.Bytes <= 0 || r.Bytes > limit || r.Sha256 is not { Length: 64 } || !r.Sha256.All(char.IsAsciiHexDigit) ||
+            (r.Track != null && (!project.CanDownload || !r.Track.Valid() || r.Track.Project != project.Id))) ||
             list.Select(r => r.Version).Distinct().Count() != list.Length)
             throw new InvalidDataException();
         return list.OrderByDescending(r => Versions.Stable(r.Version)).ToArray();
@@ -104,6 +106,32 @@ public static class MapReleases
     {
         if (!ValidId(project.Id) || !AdventureMap.ValidVersion(release.Version) || project.Kind != "adventure")
             throw new InvalidDataException();
-        return release.Read(project, await Get(commit, release.File(project), token));
+        var map = release.Read(project, await Get(commit, release.File(project), token));
+        if (map.Track == null) return map;
+        var url = $"https://raw.githubusercontent.com/Malfrom/Asterwyld/{commit}/Maps/{project.Id}/{release.Version}/{MapTrack.FileName}";
+        using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is long length && length != map.Track.Bytes)
+            throw new InvalidDataException("Неверный размер музыки.");
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        var data = new byte[map.Track.Bytes];
+        await input.ReadExactlyAsync(data, token);
+        if (await input.ReadAsync(new byte[1], token) != 0) throw new InvalidDataException();
+        map.Track.Verify(data);
+        return map with { AudioData = data };
+    }
+
+    // A peer can only refer to the exact map and soundtrack in the platform's public catalog.
+    public static async Task<byte[]> GuestTrack(AdventureMap map, CancellationToken token)
+    {
+        var track = map.Track ?? throw new InvalidDataException();
+        var (commit, projects) = await Open(token);
+        var project = projects.SingleOrDefault(p => p.Id == track.Project && p.CanDownload && p.Title == map.Title)
+            ?? throw new RuleError("Карта с музыкой ещё не опубликована.");
+        var release = (await Find(commit, project, token)).SingleOrDefault(r => r.Version == map.Version && r.Track == track)
+            ?? throw new RuleError("Музыка этой версии не найдена в каталоге.");
+        var published = await Download(commit, project, release, token);
+        if (!MapTransfer.Encode(map).SequenceEqual(MapTransfer.Encode(published))) throw new InvalidDataException();
+        return published.AudioData!;
     }
 }

@@ -27,12 +27,12 @@ public sealed class MapLibrary(string root)
             throw Changed();
     }
 
-    private static byte[] ReadFile(string path)
+    private static byte[] ReadFile(string path, int limit = AdventureMap.MaxBytes)
     {
         if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw Changed();
         using var stream = File.OpenRead(path);
-        if (stream.Length is <= 0 or > AdventureMap.MaxBytes) throw Changed();
+        if (stream.Length <= 0 || stream.Length > limit) throw Changed();
         byte[] bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);
         return bytes;
@@ -50,12 +50,35 @@ public sealed class MapLibrary(string root)
         {
             var map = AdventureMap.Parse(bytes);
             if (!MapTransfer.Encode(map).AsSpan().SequenceEqual(bytes)) throw Changed();
+            if (map.Track != null)
+            {
+                var song = new FileInfo(Path.Combine(path,MapTrack.FileName));
+                if (!song.Exists || song.Attributes.HasFlag(FileAttributes.ReparsePoint) || song.Length != map.Track.Bytes)
+                    throw Changed();
+            }
             return new(id, map, path);
         }
         catch (RuleError) { throw Changed(); }
     }
 
     public void EnsureDirectory() => CheckDirectory(new(folder), create: true);
+
+    public static byte[] ReadTrack(string directory, MapTrack track)
+    {
+        CheckDirectory(new(directory));
+        var bytes = ReadFile(Path.Combine(directory,MapTrack.FileName),MapTrack.MaxBytes);
+        track.Verify(bytes);
+        return bytes;
+    }
+
+    // Load only the chosen revision. Listing a large library should not load every audio file.
+    public byte[]? LoadTrack(AdventureMap map)
+    {
+        if (map.Track == null) return null;
+        var id = Digest(MapTransfer.Encode(map));
+        if (!Directory.Exists(Path.Combine(folder,id))) return null;
+        return ReadTrack(ReadEntry(id).DirectoryPath,map.Track);
+    }
 
     public IReadOnlyList<MapEntry> List()
     {
@@ -75,22 +98,61 @@ public sealed class MapLibrary(string root)
     public MapEntry Import(AdventureMap map)
     {
         var bytes = MapTransfer.Encode(map);
+        map.Track?.Verify(map.AudioData);
         string id = Digest(bytes), path = Path.Combine(folder, id);
         EnsureDirectory();
-        if (Directory.Exists(path)) return ReadEntry(id);
-
-        // Publish both files together. Never overwrite or recursively clean up an existing folder.
-        var staging = Directory.CreateDirectory(Path.Combine(folder, ".import-" + Guid.NewGuid().ToString("N")));
-        CheckDirectory(staging);
-        static void WriteNew(string path, byte[] data)
+        if (Directory.Exists(path))
         {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            stream.Write(data);
+            var old = ReadEntry(id);
+            if (map.Track != null) ReadTrack(old.DirectoryPath,map.Track);
+            return old;
         }
-        WriteNew(Path.Combine(staging.FullName, Level), bytes);
-        WriteNew(Path.Combine(staging.FullName, Manifest), Metadata(id));
-        Directory.Move(staging.FullName, path);
+
+        WritePackage(path,bytes,map.Track == null ? null : map.AudioData,Metadata(id));
         return ReadEntry(id);
+    }
+
+    public string ExportWithTrack(AdventureMap map, string destination)
+    {
+        var bytes = MapTransfer.Encode(map);
+        if (map.Track == null) throw new RuleError("У карты нет отдельной дорожки.");
+        var song = LoadTrack(map) ?? throw Changed();
+        var path = Path.Combine(Path.GetFullPath(destination),$"{map.Track.Project}-{map.Version}");
+        if (path.StartsWith(folder + Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            throw new RuleError("Выберите папку за пределами библиотеки.");
+        if (Directory.Exists(path)) throw new RuleError("Папка этой версии уже существует. Выберите другую папку.");
+        CheckDirectory(new(destination));
+        WritePackage(path,bytes,song,null);
+        return path;
+    }
+
+    private static void WritePackage(string path, byte[] bytes, byte[]? song, byte[]? manifest)
+    {
+        // Publish the revision as a unit, including its optional soundtrack.
+        var staging = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(path)!, ".import-" + Guid.NewGuid().ToString("N")));
+        CheckDirectory(staging);
+        var created = new List<string>();
+        void WritePart(string name, byte[] content)
+        {
+            var part = Path.Combine(staging.FullName,name);
+            using var stream = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            created.Add(part);
+            stream.Write(content);
+        }
+        try
+        {
+            WritePart(Level,bytes);
+            if (song != null) WritePart(MapTrack.FileName,song);
+            if (manifest != null) WritePart(Manifest,manifest);
+            Directory.Move(staging.FullName,path);
+        }
+        catch
+        {
+            CheckDirectory(new(staging.FullName));
+            foreach (var file in created) File.Delete(file);
+            Directory.Delete(staging.FullName);
+            throw;
+        }
     }
 
     public void Delete(MapEntry entry, Action<string> recycle)
@@ -100,8 +162,15 @@ public sealed class MapLibrary(string root)
         if (entry.DirectoryPath != current.DirectoryPath) throw Changed();
         try { if (Digest(MapTransfer.Encode(entry.Map)) != current.Id) throw Changed(); }
         catch (RuleError) { throw Changed(); }
+        if (current.Map.Track is { } track)
+        {
+            try { ReadTrack(current.DirectoryPath,track); }
+            catch (RuleError) { throw Changed(); }
+        }
         var files = new DirectoryInfo(current.DirectoryPath).GetFileSystemInfos();
-        if (files.Length != 2 || !files.Any(f => f.Name == Level) || !files.Any(f => f.Name == Manifest) ||
+        if (files.Length != (current.Map.Track == null ? 2 : 3) ||
+            (current.Map.Track != null && !files.Any(f => f.Name == MapTrack.FileName)) ||
+            !files.Any(f => f.Name == Level) || !files.Any(f => f.Name == Manifest) ||
             files.Any(f => (f.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0))
             throw Changed();
         recycle(current.DirectoryPath);

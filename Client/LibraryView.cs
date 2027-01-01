@@ -27,7 +27,8 @@ public partial class MainWindow
             throw new RuleError($"Карта должна занимать не больше {AdventureMap.MaxBytes / 1024} КБ.");
         var bytes = new byte[(int)file.Length];
         file.ReadExactly(bytes);
-        return AdventureMap.Parse(bytes);
+        var map = AdventureMap.Parse(bytes);
+        return map.Track == null ? map : map with { AudioData = MapLibrary.ReadTrack(Path.GetDirectoryName(path)!,map.Track) };
     }
 
     // The launcher runs either Game or Update. Only look in its sibling Maps folder.
@@ -50,7 +51,8 @@ public partial class MainWindow
                 if (!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
                     library.Import(ReadMap(path));
             }
-            catch (RuleError) { /* Leave unsupported examples in place for manual inspection. */ }
+            catch (Exception ex) when (ex is RuleError or IOException or InvalidDataException or UnauthorizedAccessException)
+            { /* An incomplete package must not prevent other maps from opening. */ }
         }
         using var done = new FileStream(marker, FileMode.CreateNew, FileAccess.Write);
     }
@@ -66,12 +68,23 @@ public partial class MainWindow
         { Notice.Text = "Не удалось сохранить карту в библиотеку."; }
     }
 
-    private void ChooseEntry(MapEntry entry)
+    private bool ChooseEntry(MapEntry entry)
     {
-        selectedMapId = entry.Id;
-        customMap = entry.Map;
+        try
+        {
+            var data = library.LoadTrack(entry.Map);
+            entry.Map.Track?.Verify(data);
+            customMap = entry.Map with {AudioData=data};
+            selectedMapId = entry.Id;
+        }
+        catch (Exception ex) when (ex is RuleError or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Notice.Text = "Не удалось открыть музыку. Проверьте файл music.wav этой версии.";
+            return false;
+        }
         chosen = Catalog.Find("adventure")!;
         Home();
+        return true;
     }
 
     private static FrameworkElement PreviewLevel(AdventureMap map)
@@ -144,7 +157,7 @@ public partial class MainWindow
         title.TextWrapping = TextWrapping.NoWrap;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         details.Children.Add(title);
-        details.Children.Add(Text(revision, 15, Frost));
+        details.Children.Add(Text(revision + (map.Track == null ? "" : "   ♪"), 15, Frost));
         details.Children.Add(Text($"{map.Rows[0].Length} × {map.Rows.Length}    ·    Цель {map.Goal}    ·    Ходы {map.Moves}",15,Dim));
         line.Children.Add(details);
         var play = ButtonFor(line, () => ChooseEntry(entry));
@@ -163,7 +176,7 @@ public partial class MainWindow
     private void RemoveEntry(MapEntry entry)
     {
         if (MessageBox.Show(this, $"Удалить «{entry.Map.Title}» из библиотеки?\n{RevisionLabel(entry.Map.Version, entry.Id)}\n\n" +
-            $"В корзину Windows отправятся карта и её служебный файл из папки\n{entry.DirectoryPath}\n\n" +
+            $"В корзину Windows отправятся карта{(entry.Map.Track == null ? "" : ", её музыка")} и служебный файл из папки\n{entry.DirectoryPath}\n\n" +
             "Исходный файл, экспортированные копии и другие карты останутся на месте.",
             "Удалить карту", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
@@ -177,7 +190,7 @@ public partial class MainWindow
                 if (chosen.Id == "adventure") chosen = Catalog.Games[0];
             }
             ShowLibrary();
-            Notice.Text = "Карта и её служебный файл перемещены в корзину.";
+            Notice.Text = "Карта и связанные с ней файлы перемещены в корзину.";
         }
         catch (OperationCanceledException) { Notice.Text = "Удаление отменено."; }
         catch (InvalidDataException ex) { Notice.Text = ex.Message; }

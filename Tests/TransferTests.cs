@@ -16,6 +16,25 @@ internal static class TransferTests
         var server = new PeerHost("Хост", "adventure", map);
         var join = server.Handle("test-peer", new(1, Catalog.Protocol, "Гость", null));
         var preview = join.Board!;
+        var song = MapTrack.Wave(new byte[32000]);
+        var musical = map with { Track = MapTrack.Describe("Test",song) };
+        var musicalBoard = preview with { Map = musical, Offer = null };
+        var musicPreview = MapTransfer.ForPeer(musicalBoard);
+        var loads = 0;
+        var musicTransfer = new MapTransfer(_ => { loads++; return Task.FromResult(song); });
+        Task<Board?> Download(Command cmd) => Task.FromResult<Board?>(MapTransfer.ForPeer(musicalBoard, cmd.AcceptMap));
+        Check(musicPreview.Offer?.MusicBytes == song.Length && musicPreview.Map == null, "preview discloses music size only");
+        try { await musicTransfer.Resolve(musicPreview, _ => false, Download); throw new Exception("declined music loaded"); }
+        catch (RuleError) { Check(loads == 0, "music not requested without consent"); }
+        var withTrack = await musicTransfer.Resolve(musicPreview, _ => true, Download);
+        var repeated = await musicTransfer.Resolve(musicPreview, _ => throw new Exception("duplicate request"), Download);
+        Check(withTrack.Map?.AudioData == song && repeated.Map?.AudioData == song && loads == 1, "guest loads music once");
+        try
+        {
+            await new MapTransfer(_ => Task.FromResult(new byte[song.Length])).Resolve(musicPreview,_=>true,Download);
+            throw new Exception("corrupted music accepted");
+        }
+        catch (RuleError) { Check(true,"guest rejects corrupted music"); }
         Check(preview.Offer?.Version == "2.3.4", "preview includes version before approval");
         Check(preview.Map == null && preview.Offer?.Title == map.Title, "no map in unsolicited P2P response");
         var outsider = server.Handle("stranger", new(2, Catalog.Protocol, null, new("poll",0)));

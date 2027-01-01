@@ -23,6 +23,12 @@ public sealed record AdventureMap(
     [JsonPropertyName("music"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Music { get; init; }
 
+    [JsonPropertyName("track"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MapTrack? Track { get; init; }
+
+    [JsonIgnore]
+    public byte[]? AudioData { get; init; }
+
     public static bool ValidVersion(string? value) => value is { Length: >= 5 and <= 32 } &&
         Versions.Stable(value) is { } v && v.ToString(3) == value;
     private static readonly JsonSerializerOptions FileOptions = new()
@@ -57,6 +63,8 @@ public sealed record AdventureMap(
             throw new RuleError("Для музыки карты укажите ice-pass, meadow или none.");
         if (Version != null && !ValidVersion(Version))
             throw new RuleError("Версия карты должна состоять из трёх чисел, например 1.2.0.");
+        if (Track != null && (Version == null || Music != null || !Track.Valid()))
+            throw new RuleError("Проверьте версию карты и описание музыкального файла.");
         if (Title is not { Length: >= 1 and <= 60 } || Title.Trim() != Title ||
             Regex.IsMatch(Title, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))
             throw new RuleError("Название карты должно содержать от 1 до 60 символов без пробелов по краям и переносов строк.");

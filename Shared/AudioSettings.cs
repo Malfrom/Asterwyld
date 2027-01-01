@@ -1,6 +1,6 @@
 namespace Asterwyld;
 
-public enum Theme { Menu, IcePass, Meadow, Silent }
+public enum Theme { Menu, IcePass, Meadow, Silent, Custom }
 
 public static class Soundtrack
 {
@@ -8,6 +8,7 @@ public static class Soundtrack
     {
         if (board == null || board.Phase == "lobby") return Theme.Menu;
         if (board.Game != "adventure") return board.Game is "stones" or "pairs" ? Theme.Meadow : Theme.Silent;
+        if (board.Map?.Track != null) return board.Map.AudioData == null ? Theme.Silent : Theme.Custom;
         return board.Map?.Music switch
         {
             "none" => Theme.Silent,

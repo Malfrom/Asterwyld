@@ -28,18 +28,31 @@ public partial class MainWindow
             if (!extension.Equals(MapExtension, StringComparison.OrdinalIgnoreCase) &&
                 !extension.Equals(LegacyMapExtension, StringComparison.OrdinalIgnoreCase))
                 throw new RuleError($"Выберите файл с расширением {MapExtension} или {LegacyMapExtension}.");
-            ChooseEntry(library.Import(ReadMap(dialog.FileName)));
-            Notice.Text = "Карта выбрана и сохранена в «Моих картах».";
+            if (ChooseEntry(library.Import(ReadMap(dialog.FileName))))
+                Notice.Text = "Карта выбрана и сохранена в «Моих картах».";
         }
         catch (RuleError e) { Notice.Text = e.Message; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            Notice.Text = "Не удалось прочитать карту. Проверьте доступ к файлу.";
+            Notice.Text = "Проверьте доступ к карте и наличие music.wav рядом с файлом карты с музыкой.";
         }
     }
 
     private void SaveAdventure(AdventureMap map)
     {
+        if (map.Track != null)
+        {
+            var folder = new OpenFolderDialog { Title = "Куда сохранить папку с картой и музыкой?" };
+            if (folder.ShowDialog(this) != true) return;
+            try
+            {
+                var location = library.ExportWithTrack(map,folder.FolderName);
+                Notice.Text = $"Карта и музыка сохранены в папке {Path.GetFileName(location)}.";
+            }
+            catch (Exception ex) when (ex is RuleError or IOException or InvalidDataException or UnauthorizedAccessException)
+            { Notice.Text = ex is RuleError ? ex.Message : "Не удалось сохранить карту и музыку. Выберите другую папку."; }
+            return;
+        }
         var dialog = new SaveFileDialog
         {
             Title = "Сохранить карту", Filter = SaveMapFilter, FileName = "Asterwyld-map-" +

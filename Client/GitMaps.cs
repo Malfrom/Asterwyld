@@ -56,7 +56,7 @@ public partial class MainWindow
         async Task Run(Func<CancellationToken,Task> job)
         {
             if (active != null) return;
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             active = timeout;
             try
             {
@@ -81,9 +81,12 @@ public partial class MainWindow
             finally { active = null; list.IsEnabled = filters.IsEnabled = true; }
         }
 
+        static string PackageSize(MapRelease release) => release.Track == null ? $"{release.Bytes} байт" :
+            $"с музыкой · {(release.Bytes + release.Track.Bytes) / 1048576.0:F2} МиБ";
+
         void Download(string commit, MapProject map, MapRelease release)
         {
-            if (MessageBox.Show(this, $"Скачать «{map.Title}» v{release.Version} из GitHub ({release.Bytes} байт)?\n\n" +
+            if (MessageBox.Show(this, $"Скачать «{map.Title}» v{release.Version} из GitHub ({PackageSize(release)})?\n\n" +
                 "Другие версии останутся в библиотеке.", "Загрузка карты", MessageBoxButton.YesNo,
                 MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             _ = Run(async token =>
@@ -91,8 +94,8 @@ public partial class MainWindow
                 var level = await MapReleases.Download(commit, map, release, token);
                 token.ThrowIfCancellationRequested();
                 if (!Body.Children.Contains(pane)) return;
-                ChooseEntry(library.Import(level));
-                Notice.Text = $"Выбрана версия v{release.Version}.";
+                if (ChooseEntry(library.Import(level)))
+                    Notice.Text = $"Выбрана версия v{release.Version}.";
             });
         }
 
@@ -142,7 +145,7 @@ public partial class MainWindow
             foreach (var release in history)
             {
                 if (map.CanDownload)
-                    list.Children.Add(ButtonFor($"Скачать v{release.Version}    ·    {release.Bytes} байт    ↓",
+                    list.Children.Add(ButtonFor($"Скачать v{release.Version}    ·    {PackageSize(release)}    ↓",
                         () => Download(commit, map, release)));
                 else
                     list.Children.Add(Text($"v{release.Version}    ·    Нужна сборка с поддержкой этой карты в реальном времени.",16,Dim));

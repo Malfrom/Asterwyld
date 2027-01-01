@@ -174,7 +174,7 @@ public partial class MainWindow : Window
         {
             Welcome welcome;
             var map = chosen.Id == "adventure" ? customMap : null;
-            transfer = new MapTransfer();
+            transfer = new MapTransfer(GuestMusic);
             if (internet || (invitation != null && !invitation.Trim().StartsWith("RH1/", StringComparison.Ordinal)))
             {
                 internet = true;

@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.1.0",
+    "bytes": 445,
+    "sha256": "4b7417c6b78b83b05e635a66a5a7236c918a23015a4fd989c21a08c7250246f7",
+    "track": {
+      "project": "IcePass",
+      "bytes": 10240044,
+      "sha256": "55fda28cbf7538ab7d5e804cebaa5e1a2107e8701cb73cf78924623365ac1a3a"
+    }
+  },
+  {
     "version": "1.0.0",
     "bytes": 298,
     "sha256": "48bda57edc15425a276264de571b2d518e70a60db524d3f9a8258e3e6cd59d8b"
